@@ -1,0 +1,323 @@
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import {
+  Box,
+  Card,
+  CardContent,
+  Typography,
+  Button,
+  TextField,
+  MenuItem,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  IconButton,
+  Chip,
+  Stack,
+  Alert,
+  Grid,
+} from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
+import EditIcon from "@mui/icons-material/Edit";
+import DeleteIcon from "@mui/icons-material/Delete";
+import DownloadIcon from "@mui/icons-material/Download";
+import { useAuth } from "../context/AuthContext";
+import { usePreferences } from "../context/PreferencesContext";
+import {
+  listUserTransactions,
+  createTransaction,
+  editTransaction,
+  deleteTransaction,
+  getTransactionCategories,
+  getCurrencies,
+} from "../api/transactionApi";
+import { buildRateMap, convertAmount, formatMoney } from "../utils/currency";
+import TransactionModal from "../components/TransactionModal";
+
+export default function TransactionsPage() {
+  const { user } = useAuth();
+  const { displayCurrency } = usePreferences();
+
+  const [transactions, setTransactions] = useState([]);
+  const [categories, setCategories] = useState({ income: [], expense: [] });
+  const [currencies, setCurrencies] = useState([]);
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [error, setError] = useState("");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState(null);
+
+  const loadData = useCallback(async () => {
+    if (!user?.id) return;
+    setError("");
+    try {
+      const [txRes, catRes, currRes] = await Promise.all([
+        listUserTransactions(user.id),
+        getTransactionCategories(user.id),
+        getCurrencies(),
+      ]);
+      setTransactions(Array.isArray(txRes) ? txRes : []);
+      setCategories({
+        income: catRes?.incomeCategories || [],
+        expense: catRes?.expenseCategories || [],
+      });
+      setCurrencies(currRes?.currency || []);
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Greška pri učitavanju transakcija.",
+      );
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const rateMap = buildRateMap(currencies);
+
+  const allCategoryNames = useMemo(() => {
+    const names = new Set();
+    [...(categories.income || []), ...(categories.expense || [])].forEach((c) =>
+      names.add(c.name),
+    );
+    transactions.forEach((t) => t.category && names.add(t.category));
+    return Array.from(names);
+  }, [categories, transactions]);
+
+  const filteredTransactions = useMemo(() => {
+    return transactions.filter((tx) => {
+      if (typeFilter !== "all" && tx.transactionType !== typeFilter)
+        return false;
+      if (categoryFilter !== "all" && tx.category !== categoryFilter)
+        return false;
+      if (
+        search.trim() &&
+        !(tx.description || "").toLowerCase().includes(search.toLowerCase()) &&
+        !(tx.category || "").toLowerCase().includes(search.toLowerCase())
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [transactions, typeFilter, categoryFilter, search]);
+
+  const handleSubmit = async (payload) => {
+    if (editingTx) {
+      await editTransaction(editingTx.id, payload);
+    } else {
+      await createTransaction(payload);
+    }
+    setEditingTx(null);
+    await loadData();
+  };
+
+  const handleDelete = async (tx) => {
+    try {
+      await deleteTransaction(tx.id, {
+        userId: user.id,
+        transactionType: tx.transactionType,
+      });
+      await loadData();
+    } catch (err) {
+      setError(err.response?.data?.message || "Brisanje nije uspelo.");
+    }
+  };
+
+  const handleExportCsv = () => {
+    const rows = [
+      [
+        "ID",
+        "Tip",
+        "Kategorija",
+        "Opis",
+        "Datum",
+        `Iznos (${displayCurrency})`,
+      ],
+      ...filteredTransactions.map((tx) => [
+        tx.id,
+        tx.transactionType,
+        tx.category,
+        `"${(tx.description || "").replace(/"/g, '""')}"`,
+        new Date(tx.date).toLocaleDateString("sr-RS"),
+        convertAmount(
+          tx.amount,
+          tx.currencyId,
+          displayCurrency,
+          rateMap,
+        ).toFixed(2),
+      ]),
+    ];
+    const csv = rows.map((r) => r.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `walleto-transakcije-${displayCurrency.toLowerCase()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <Stack spacing={2.5}>
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 1.5,
+        }}
+      >
+        <Typography variant="h5">Transakcije</Typography>
+        <Stack direction="row" spacing={1}>
+          <Button
+            variant="outlined"
+            startIcon={<DownloadIcon />}
+            onClick={handleExportCsv}
+          >
+            CSV
+          </Button>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => {
+              setEditingTx(null);
+              setModalOpen(true);
+            }}
+          >
+            Nova transakcija
+          </Button>
+        </Stack>
+      </Box>
+
+      {error && <Alert severity="error">{error}</Alert>}
+
+      <Card>
+        <CardContent>
+          <Grid container spacing={2}>
+            <Grid item xs={12} sm={4}>
+              <TextField
+                fullWidth
+                label="Pretraga opisa ili kategorije"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </Grid>
+            <Grid item xs={12} sm={4}>
+              <TextField
+                fullWidth
+                select
+                label="Tip"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+              >
+                <MenuItem value="all">Sve</MenuItem>
+                <MenuItem value="income">Prihodi</MenuItem>
+                <MenuItem value="expense">Rashodi</MenuItem>
+              </TextField>
+            </Grid>
+            <Grid item xs={12} sm={4}>
+              <TextField
+                fullWidth
+                select
+                label="Kategorija"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+              >
+                <MenuItem value="all">Sve kategorije</MenuItem>
+                {allCategoryNames.map((name) => (
+                  <MenuItem key={name} value={name}>
+                    {name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Grid>
+          </Grid>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <TableContainer>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableCell>Tip</TableCell>
+                <TableCell>Kategorija</TableCell>
+                <TableCell>Opis</TableCell>
+                <TableCell>Datum</TableCell>
+                <TableCell align="right">Iznos ({displayCurrency})</TableCell>
+                <TableCell align="right">Akcije</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {filteredTransactions.map((tx) => {
+                const converted = convertAmount(
+                  tx.amount,
+                  tx.currencyId,
+                  displayCurrency,
+                  rateMap,
+                );
+                return (
+                  <TableRow key={`${tx.transactionType}-${tx.id}`}>
+                    <TableCell>
+                      <Chip
+                        size="small"
+                        color={
+                          tx.transactionType === "income" ? "success" : "error"
+                        }
+                        label={
+                          tx.transactionType === "income" ? "Prihod" : "Rashod"
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>{tx.category}</TableCell>
+                    <TableCell>{tx.description || "-"}</TableCell>
+                    <TableCell>
+                      {new Date(tx.date).toLocaleDateString("sr-RS")}
+                    </TableCell>
+                    <TableCell align="right">
+                      {formatMoney(converted, displayCurrency)}
+                    </TableCell>
+                    <TableCell align="right">
+                      <IconButton
+                        size="small"
+                        onClick={() => {
+                          setEditingTx(tx);
+                          setModalOpen(true);
+                        }}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        color="error"
+                        onClick={() => handleDelete(tx)}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Card>
+
+      <TransactionModal
+        open={modalOpen}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingTx(null);
+        }}
+        onSubmit={handleSubmit}
+        initialData={editingTx}
+        categories={categories}
+        currencies={currencies}
+      />
+    </Stack>
+  );
+}
