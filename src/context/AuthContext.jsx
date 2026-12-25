@@ -5,93 +5,109 @@ import React, {
   useEffect,
   useCallback,
 } from "react";
-import { getCurrentUser, loginUser, registerUser } from "../api/authApi";
+import api from "../api/axiosConfig";
 
 const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
+const TOKEN_STORAGE_KEY = "walleto_token";
+const USER_STORAGE_KEY = "walleto_user";
+
+export function AuthProvider({ children }) {
   const [token, setToken] = useState(() =>
-    localStorage.getItem("walleto_token"),
+    localStorage.getItem(TOKEN_STORAGE_KEY),
   );
   const [user, setUser] = useState(() => {
-    const raw = localStorage.getItem("walleto_user");
-    return raw ? JSON.parse(raw) : null;
-  });
-  const [loading, setLoading] = useState(
-    Boolean(localStorage.getItem("walleto_token")),
-  );
-
-  const refreshMe = useCallback(async () => {
-    if (!localStorage.getItem("walleto_token")) {
-      setLoading(false);
-      return;
-    }
     try {
-      const me = await getCurrentUser();
-      setUser((prev) => {
-        const merged = { ...prev, ...me };
-        localStorage.setItem("walleto_user", JSON.stringify(merged));
-        return merged;
-      });
+      const saved = localStorage.getItem(USER_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : null;
     } catch {
-      setLoading(false);
-    } finally {
-      setLoading(false);
+      return null;
     }
+  });
+  const [loading, setLoading] = useState(true);
+
+  const persistSession = useCallback((nextToken, nextUser) => {
+    if (nextToken) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, nextToken);
+    } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+    if (nextUser) {
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser));
+    } else {
+      localStorage.removeItem(USER_STORAGE_KEY);
+    }
+    setToken(nextToken || null);
+    setUser(nextUser || null);
   }, []);
 
+  const logout = useCallback(() => {
+    persistSession(null, null);
+  }, [persistSession]);
+
   useEffect(() => {
-    refreshMe();
-  }, [refreshMe]);
+    let active = true;
 
-  const login = async (credentials) => {
-    const data = await loginUser(credentials);
-    localStorage.setItem("walleto_token", data.token);
-    localStorage.setItem("walleto_user", JSON.stringify(data.user));
-    setToken(data.token);
-    setUser(data.user);
-    return data.user;
-  };
+    const restoreSession = async () => {
+      const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (!savedToken) {
+        if (active) setLoading(false);
+        return;
+      }
 
-  const register = async (payload) => {
-    const created = await registerUser(payload);
-    localStorage.setItem("walleto_pending_email", payload.email);
-    return created;
-  };
+      try {
+        const res = await api.get("/me", {
+          headers: { Authorization: `Bearer ${savedToken}` },
+        });
+        const fetchedUser = res.data?.user || res.data;
+        if (active && fetchedUser) {
+          persistSession(savedToken, fetchedUser);
+        }
+      } catch (err) {
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
+          if (active) persistSession(null, null);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
 
-  const markEmailVerified = (email) => {
-    setUser((prev) => {
-      if (!prev || prev.email !== email) return prev;
-      const updated = { ...prev, isEmailVerified: true };
-      localStorage.setItem("walleto_user", JSON.stringify(updated));
-      return updated;
-    });
-  };
+    restoreSession();
 
-  const logout = () => {
-    localStorage.removeItem("walleto_token");
-    localStorage.removeItem("walleto_user");
-    setToken(null);
-    setUser(null);
-  };
+    return () => {
+      active = false;
+    };
+  }, [persistSession]);
+
+  const login = useCallback(
+    async (credentials) => {
+      const res = await api.post("/auth/login", credentials);
+      const nextToken = res.data?.token || res.data?.accessToken;
+      const nextUser = res.data?.user;
+      persistSession(nextToken, nextUser);
+      return res.data;
+    },
+    [persistSession],
+  );
 
   return (
     <AuthContext.Provider
       value={{
         token,
         user,
+        isAuthenticated: Boolean(token),
         loading,
-        isAuthenticated: Boolean(token && user),
         login,
-        register,
         logout,
-        refreshMe,
-        markEmailVerified,
+        setUser: (nextUser) => persistSession(token, nextUser),
       }}
     >
       {children}
     </AuthContext.Provider>
   );
-};
+}
 
-export const useAuth = () => useContext(AuthContext);
+export function useAuth() {
+  return useContext(AuthContext);
+}
