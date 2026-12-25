@@ -18,6 +18,7 @@ import {
   Paper,
   Avatar,
   Tooltip,
+  alpha,
   useMediaQuery,
   useTheme,
 } from "@mui/material";
@@ -33,7 +34,7 @@ import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
 import VerifyEmailBanner from "./VerifyEmailBanner";
 
-const DRAWER_WIDTH = 248;
+const DRAWER_WIDTH = 260;
 
 const NAV_ITEMS = [
   { label: "Pregled", path: "/dashboard", icon: <DashboardIcon /> },
@@ -56,55 +57,127 @@ export default function AppShell({ children }) {
     NAV_ITEMS.find((item) => location.pathname.startsWith(item.path))?.path ||
     "/dashboard";
 
+  const initials = (user?.name || "W")
+    .split(" ")
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
   const drawerContent = (
     <Box
-      sx={{ height: "100%", display: "flex", flexDirection: "column", p: 2 }}
+      sx={{ height: "100%", display: "flex", flexDirection: "column", p: 2.25 }}
     >
       <Box
-        sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 1, py: 1.5 }}
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          gap: 1.5,
+          px: 1.25,
+          py: 1.5,
+          borderRadius: 3.5,
+          background: `linear-gradient(135deg, ${alpha(
+            theme.palette.primary.main,
+            0.16,
+          )}, ${alpha(theme.palette.secondary.main, 0.1)})`,
+        }}
       >
-        <Avatar sx={{ bgcolor: "primary.main", color: "primary.contrastText" }}>
-          <AccountBalanceWalletIcon />
+        <Avatar
+          sx={{
+            width: 42,
+            height: 42,
+            background: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
+            color: "#ffffff",
+          }}
+        >
+          <AccountBalanceWalletIcon fontSize="small" />
         </Avatar>
         <Box>
-          <Typography variant="subtitle1" fontWeight={700}>
+          <Typography variant="subtitle1" lineHeight={1.15}>
             Walleto
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            Praćenje troškova
+            Lične finansije
           </Typography>
         </Box>
       </Box>
 
-      <List sx={{ mt: 2, flexGrow: 1 }}>
-        {NAV_ITEMS.map((item) => (
-          <ListItemButton
-            key={item.path}
-            selected={activeNav === item.path}
-            onClick={() => {
-              navigate(item.path);
-              setMobileOpen(false);
-            }}
-            sx={{ borderRadius: 2, mb: 0.75 }}
-          >
-            <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
-            <ListItemText primary={item.label} />
-          </ListItemButton>
-        ))}
+      <List sx={{ mt: 2.5, flexGrow: 1 }}>
+        {NAV_ITEMS.map((item) => {
+          const isSelected = activeNav === item.path;
+          return (
+            <ListItemButton
+              key={item.path}
+              selected={isSelected}
+              onClick={() => {
+                navigate(item.path);
+                setMobileOpen(false);
+              }}
+              sx={{
+                borderRadius: 3,
+                mb: 0.75,
+                px: 1.75,
+                py: 1.1,
+                "&.Mui-selected": {
+                  bgcolor: alpha(theme.palette.primary.main, 0.14),
+                  color: "primary.main",
+                  fontWeight: 700,
+                  "& .MuiListItemIcon-root": {
+                    color: "primary.main",
+                  },
+                },
+              }}
+            >
+              <ListItemIcon sx={{ minWidth: 38 }}>{item.icon}</ListItemIcon>
+              <ListItemText
+                primary={item.label}
+                primaryTypographyProps={{
+                  fontWeight: isSelected ? 700 : 500,
+                  fontSize: "0.94rem",
+                }}
+              />
+            </ListItemButton>
+          );
+        })}
       </List>
 
-      <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
-        <Typography variant="body2" fontWeight={600} noWrap>
-          {user?.name || "Korisnik"}
-        </Typography>
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          noWrap
-          display="block"
+      <Box
+        sx={{
+          p: 1.5,
+          borderRadius: 3.5,
+          display: "flex",
+          alignItems: "center",
+          gap: 1.25,
+          bgcolor: alpha(theme.palette.text.primary, 0.05),
+          border: "1px solid",
+          borderColor: "divider",
+        }}
+      >
+        <Avatar
+          sx={{
+            width: 36,
+            height: 36,
+            fontSize: "0.85rem",
+            fontWeight: 700,
+            bgcolor: alpha(theme.palette.primary.main, 0.2),
+            color: "primary.main",
+          }}
         >
-          {user?.email || ""}
-        </Typography>
+          {initials}
+        </Avatar>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="body2" fontWeight={700} noWrap>
+            {user?.name || "Korisnik"}
+          </Typography>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            display="block"
+          >
+            {user?.email || ""}
+          </Typography>
+        </Box>
       </Box>
     </Box>
   );
@@ -156,13 +229,14 @@ export default function AppShell({ children }) {
           elevation={0}
           color="inherit"
           sx={{
+            bgcolor: alpha(theme.palette.background.paper, 0.78),
             borderBottom: "1px solid",
             borderColor: "divider",
-            backdropFilter: "blur(10px)",
+            backdropFilter: "blur(14px)",
           }}
         >
-          <Toolbar sx={{ gap: 1.5, flexWrap: "wrap" }}>
-            <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 700 }}>
+          <Toolbar sx={{ gap: 1.25, flexWrap: "wrap", minHeight: 68 }}>
+            <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 800 }}>
               {NAV_ITEMS.find((n) => n.path === activeNav)?.label || "Walleto"}
             </Typography>
 
@@ -179,14 +253,34 @@ export default function AppShell({ children }) {
             <Tooltip
               title={themeMode === "light" ? "Tamna tema" : "Svetla tema"}
             >
-              <IconButton onClick={toggleTheme} color="inherit">
-                {themeMode === "light" ? <DarkModeIcon /> : <LightModeIcon />}
+              <IconButton
+                onClick={toggleTheme}
+                color="inherit"
+                sx={{
+                  border: "1px solid",
+                  borderColor: "divider",
+                  borderRadius: 3,
+                }}
+              >
+                {themeMode === "light" ? (
+                  <DarkModeIcon fontSize="small" />
+                ) : (
+                  <LightModeIcon fontSize="small" />
+                )}
               </IconButton>
             </Tooltip>
 
             <Tooltip title="Odjavi se">
-              <IconButton onClick={logout} color="inherit">
-                <LogoutIcon />
+              <IconButton
+                onClick={logout}
+                color="inherit"
+                sx={{
+                  border: "1px solid",
+                  borderColor: "divider",
+                  borderRadius: 3,
+                }}
+              >
+                <LogoutIcon fontSize="small" />
               </IconButton>
             </Tooltip>
           </Toolbar>
@@ -198,8 +292,8 @@ export default function AppShell({ children }) {
           component="main"
           sx={{
             flexGrow: 1,
-            p: { xs: 2, md: 3 },
-            pb: isMobile ? 10 : 4,
+            p: { xs: 2, md: 3.5 },
+            pb: isMobile ? 11 : 4,
             maxWidth: 1440,
             width: "100%",
             mx: "auto",
@@ -210,18 +304,25 @@ export default function AppShell({ children }) {
 
         {isMobile && (
           <Paper
-            elevation={8}
+            elevation={0}
             sx={{
               position: "fixed",
-              bottom: 0,
-              left: 0,
-              right: 0,
+              bottom: 10,
+              left: 12,
+              right: 12,
               zIndex: 1200,
+              borderRadius: 4,
+              border: "1px solid",
+              borderColor: "divider",
+              bgcolor: alpha(theme.palette.background.paper, 0.9),
+              backdropFilter: "blur(14px)",
+              overflow: "hidden",
             }}
           >
             <BottomNavigation
               value={activeNav}
               onChange={(_, newValue) => navigate(newValue)}
+              sx={{ bgcolor: "transparent" }}
             >
               {NAV_ITEMS.map((item) => (
                 <BottomNavigationAction

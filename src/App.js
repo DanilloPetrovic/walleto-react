@@ -15,10 +15,11 @@ import DashboardPage from "./pages/DashboardPage";
 import TransactionsPage from "./pages/TransactionsPage";
 import CategoriesPage from "./pages/CategoriesPage";
 import ProfilePage from "./pages/ProfilePage";
+import LoadingScreen from "./components/LoadingScreen";
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
-  if (loading) return null;
+  if (loading) return <LoadingScreen message="Provera naloga..." />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   return <AppShell>{children}</AppShell>;
 }

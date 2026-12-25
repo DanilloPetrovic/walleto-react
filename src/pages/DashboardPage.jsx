@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Box,
   Button,
@@ -29,6 +29,7 @@ import {
 import KpiCards from "../components/KpiCards";
 import AnalyticsCharts from "../components/AnalyticsCharts";
 import TransactionModal from "../components/TransactionModal";
+import LoadingScreen from "../components/LoadingScreen";
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -156,6 +157,23 @@ export default function DashboardPage() {
       }
     : null;
 
+  const topIncomeCategoryConverted = useMemo(() => {
+    const grouped = {};
+    (monthData.incomes || []).forEach((inc) => {
+      const name = inc.category?.name || "Ostalo";
+      const val = convertAmount(
+        inc.amount,
+        inc.currencyId,
+        displayCurrency,
+        rateMap,
+      );
+      grouped[name] = (grouped[name] || 0) + val;
+    });
+    const entries = Object.entries(grouped).sort((a, b) => b[1] - a[1]);
+    if (!entries.length) return null;
+    return { category: entries[0][0], totalConverted: entries[0][1] };
+  }, [monthData.incomes, displayCurrency, rateMap]);
+
   const handleCreate = async (payload) => {
     await createTransaction(payload);
     await loadAllStats();
@@ -188,34 +206,44 @@ export default function DashboardPage() {
         </Button>
       </Box>
 
-      {loading && <LinearProgress />}
+      {loading && transactions.length > 0 && <LinearProgress />}
       {error && <Alert severity="error">{error}</Alert>}
 
-      <KpiCards
-        displayCurrency={displayCurrency}
-        balanceConverted={balanceConverted || money.currentMoney}
-        todayExpenseConverted={todayExpenseConverted}
-        todayIncomeConverted={todayIncomeConverted}
-        weekExpenseConverted={weekExpenseConverted}
-        weekIncomeConverted={weekIncomeConverted}
-        monthExpenseConverted={monthExpenseConverted}
-        monthIncomeConverted={monthIncomeConverted}
-        topCategory={topCategoryConverted}
-      />
+      {loading && transactions.length === 0 ? (
+        <LoadingScreen
+          fullScreen={false}
+          message="Učitavanje salda i statistike..."
+        />
+      ) : (
+        <>
+          <KpiCards
+            displayCurrency={displayCurrency}
+            balanceConverted={balanceConverted || money.currentMoney}
+            todayExpenseConverted={todayExpenseConverted}
+            todayIncomeConverted={todayIncomeConverted}
+            weekExpenseConverted={weekExpenseConverted}
+            weekIncomeConverted={weekIncomeConverted}
+            monthExpenseConverted={monthExpenseConverted}
+            monthIncomeConverted={monthIncomeConverted}
+            topCategory={topCategoryConverted}
+            topIncomeCategory={topIncomeCategoryConverted}
+          />
 
-      <AnalyticsCharts
-        displayCurrency={displayCurrency}
-        rateMap={rateMap}
-        transactions={transactions}
-        monthIncomes={monthData.incomes}
-        monthExpenses={monthData.expenses}
-        todayExpenseConverted={todayExpenseConverted}
-        todayIncomeConverted={todayIncomeConverted}
-        weekExpenseConverted={weekExpenseConverted}
-        weekIncomeConverted={weekIncomeConverted}
-        monthExpenseConverted={monthExpenseConverted}
-        monthIncomeConverted={monthIncomeConverted}
-      />
+          <AnalyticsCharts
+            displayCurrency={displayCurrency}
+            rateMap={rateMap}
+            transactions={transactions}
+            monthIncomes={monthData.incomes}
+            monthExpenses={monthData.expenses}
+            todayExpenseConverted={todayExpenseConverted}
+            todayIncomeConverted={todayIncomeConverted}
+            weekExpenseConverted={weekExpenseConverted}
+            weekIncomeConverted={weekIncomeConverted}
+            monthExpenseConverted={monthExpenseConverted}
+            monthIncomeConverted={monthIncomeConverted}
+          />
+        </>
+      )}
 
       <TransactionModal
         open={modalOpen}
