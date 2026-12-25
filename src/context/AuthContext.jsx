@@ -56,7 +56,7 @@ export function AuthProvider({ children }) {
       }
 
       try {
-        const res = await api.get("/me", {
+        const res = await api.get("/auth/me", {
           headers: { Authorization: `Bearer ${savedToken}` },
         });
         const fetchedUser = res.data?.user || res.data;
@@ -80,6 +80,11 @@ export function AuthProvider({ children }) {
     };
   }, [persistSession]);
 
+  const register = useCallback(async (payload) => {
+    const res = await api.post("/auth/register", payload);
+    return res.data;
+  }, []);
+
   const login = useCallback(
     async (credentials) => {
       const res = await api.post("/auth/login", credentials);
@@ -98,6 +103,7 @@ export function AuthProvider({ children }) {
         user,
         isAuthenticated: Boolean(token),
         loading,
+        register,
         login,
         logout,
         setUser: (nextUser) => persistSession(token, nextUser),

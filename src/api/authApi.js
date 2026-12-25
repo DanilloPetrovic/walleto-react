@@ -1,16 +1,9 @@
-import apiClient from "./client";
+import api from "./axiosConfig";
 
-export const registerUser = (payload) =>
-  apiClient.post("/api/users/register", payload).then((r) => r.data);
-
-export const loginUser = (payload) =>
-  apiClient.post("/api/users/login", payload).then((r) => r.data);
-
-export const getCurrentUser = () =>
-  apiClient.get("/api/users/me").then((r) => r.data);
-
+export const registerUser = (payload) => api.post("/auth/register", payload);
+export const loginUser = (payload) => api.post("/auth/login", payload);
 export const verifyEmailCode = (payload) =>
-  apiClient.post("/api/users/verify-email", payload).then((r) => r.data);
-
-export const resendVerificationEmail = (payload) =>
-  apiClient.post("/api/users/resend-email", payload).then((r) => r.data);
+  api.post("/auth/verify-email", payload);
+export const resendEmailCode = (payload) =>
+  api.post("/auth/resend-email", payload);
+export const fetchCurrentUser = () => api.get("/auth/me");
