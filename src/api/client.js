@@ -1,11 +1,7 @@
 import axios from "axios";
 
-const baseURL =
-  process.env.REACT_APP_API_URL || "https://walleto-backend-riko.onrender.com";
-
 const apiClient = axios.create({
-  baseURL,
-  withCredentials: true,
+  baseURL: process.env.REACT_APP_API_URL || "http://localhost:3000",
   headers: {
     "Content-Type": "application/json",
   },

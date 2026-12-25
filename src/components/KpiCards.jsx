@@ -42,17 +42,6 @@ export default function KpiCards({
       highlight: true,
     },
     {
-      title: "Mesečni neto",
-      value: formatMoney(
-        (Number(monthIncomeConverted) || 0) -
-          (Number(monthExpenseConverted) || 0),
-        displayCurrency,
-      ),
-      subtitle: "Mesec: prihodi - rashodi",
-      icon: <TrendingDownIcon fontSize="small" />,
-      accent: "#8b5cf6",
-    },
-    {
       title: "Danas (rashodi)",
       value: formatMoney(todayExpenseConverted, displayCurrency),
       subtitle: "Dnevni odliv",
@@ -94,12 +83,23 @@ export default function KpiCards({
       icon: <TrendingUpIcon fontSize="small" />,
       accent: "#2563eb",
     },
+    {
+      title: "Mesečni neto bilans",
+      value: formatMoney(
+        (Number(monthIncomeConverted) || 0) -
+          (Number(monthExpenseConverted) || 0),
+        displayCurrency,
+      ),
+      subtitle: "Prihodi minus rashodi (mesec)",
+      icon: <TrendingDownIcon fontSize="small" />,
+      accent: "#8b5cf6",
+    },
   ];
 
   return (
-    <Grid container spacing={{ xs: 1.25, sm: 2.25 }}>
+    <Grid container spacing={2.25}>
       {cards.map((card) => (
-        <Grid item xs={6} sm={6} lg={3} key={card.title}>
+        <Grid item xs={12} sm={6} lg={3} key={card.title}>
           <Card
             sx={{
               height: "100%",
@@ -113,33 +113,27 @@ export default function KpiCards({
                 : undefined,
             }}
           >
-            <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+            <CardContent sx={{ p: 2.5 }}>
               <Box
                 sx={{
                   display: "flex",
                   justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: 0.75,
-                  mb: { xs: 1, sm: 1.75 },
+                  alignItems: "center",
+                  mb: 1.75,
                 }}
               >
                 <Typography
                   variant="body2"
                   color="text.secondary"
                   fontWeight={600}
-                  sx={{
-                    fontSize: { xs: "0.74rem", sm: "0.875rem" },
-                    lineHeight: 1.25,
-                  }}
                 >
                   {card.title}
                 </Typography>
                 <Box
                   sx={{
-                    width: { xs: 28, sm: 36 },
-                    height: { xs: 28, sm: 36 },
-                    flexShrink: 0,
-                    borderRadius: 2.25,
+                    width: 36,
+                    height: 36,
+                    borderRadius: 2.5,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -150,25 +144,10 @@ export default function KpiCards({
                   {card.icon}
                 </Box>
               </Box>
-              <Typography
-                variant="h5"
-                sx={{
-                  mb: 0.4,
-                  fontSize: { xs: "1.02rem", sm: "1.45rem" },
-                  lineHeight: 1.2,
-                  wordBreak: "break-word",
-                }}
-              >
+              <Typography variant="h5" sx={{ mb: 0.6 }}>
                 {card.value}
               </Typography>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{
-                  fontSize: { xs: "0.68rem", sm: "0.75rem" },
-                  display: "block",
-                }}
-              >
+              <Typography variant="caption" color="text.secondary">
                 {card.subtitle}
               </Typography>
             </CardContent>
@@ -176,33 +155,25 @@ export default function KpiCards({
         </Grid>
       ))}
 
-      <Grid item xs={6} md={6}>
+      <Grid item xs={12} md={6}>
         <Card sx={{ height: "100%" }}>
           <CardContent
             sx={{
-              p: { xs: 1.5, sm: 2.25 },
+              p: 2.25,
               height: "100%",
               display: "flex",
-              flexDirection: { xs: "column", sm: "row" },
-              alignItems: { xs: "flex-start", sm: "center" },
+              alignItems: "center",
               justifyContent: "space-between",
-              gap: { xs: 1, sm: 2 },
+              flexWrap: "wrap",
+              gap: 2,
             }}
           >
-            <Box
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: { xs: 1, sm: 1.75 },
-                minWidth: 0,
-              }}
-            >
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.75 }}>
               <Box
                 sx={{
-                  width: { xs: 34, sm: 44 },
-                  height: { xs: 34, sm: 44 },
-                  flexShrink: 0,
-                  borderRadius: 2.5,
+                  width: 44,
+                  height: 44,
+                  borderRadius: 3,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -210,68 +181,53 @@ export default function KpiCards({
                   color: "#dc2626",
                 }}
               >
-                <EmojiEventsIcon fontSize="small" />
+                <EmojiEventsIcon />
               </Box>
-              <Box sx={{ minWidth: 0 }}>
+              <Box>
                 <Typography
                   variant="caption"
                   color="text.secondary"
                   fontWeight={600}
-                  sx={{
-                    fontSize: { xs: "0.64rem", sm: "0.75rem" },
-                    display: "block",
-                  }}
                 >
-                  TOP RASHOD (MESEC)
+                  TOP KATEGORIJA RASHODA OVOG MESECA
                 </Typography>
-                <Typography
-                  variant="h6"
-                  noWrap
-                  sx={{ fontSize: { xs: "0.92rem", sm: "1.25rem" } }}
-                >
-                  {topCategory ? topCategory.category : "Nema rashoda"}
+                <Typography variant="h6">
+                  {topCategory
+                    ? topCategory.category
+                    : "Nema zabeleženih rashoda"}
                 </Typography>
               </Box>
             </Box>
             {topCategory && (
               <Chip
                 color="error"
-                size="small"
-                sx={{ fontWeight: 700, px: 0.5, height: { xs: 24, sm: 32 } }}
-                label={formatMoney(topCategory.totalConverted, displayCurrency)}
+                sx={{ fontWeight: 700, px: 0.5, height: 32 }}
+                label={`Ukupno: ${formatMoney(topCategory.totalConverted, displayCurrency)}`}
               />
             )}
           </CardContent>
         </Card>
       </Grid>
 
-      <Grid item xs={6} md={6}>
+      <Grid item xs={12} md={6}>
         <Card sx={{ height: "100%" }}>
           <CardContent
             sx={{
-              p: { xs: 1.5, sm: 2.25 },
+              p: 2.25,
               height: "100%",
               display: "flex",
-              flexDirection: { xs: "column", sm: "row" },
-              alignItems: { xs: "flex-start", sm: "center" },
+              alignItems: "center",
               justifyContent: "space-between",
-              gap: { xs: 1, sm: 2 },
+              flexWrap: "wrap",
+              gap: 2,
             }}
           >
-            <Box
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: { xs: 1, sm: 1.75 },
-                minWidth: 0,
-              }}
-            >
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.75 }}>
               <Box
                 sx={{
-                  width: { xs: 34, sm: 44 },
-                  height: { xs: 34, sm: 44 },
-                  flexShrink: 0,
-                  borderRadius: 2.5,
+                  width: 44,
+                  height: 44,
+                  borderRadius: 3,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -279,40 +235,28 @@ export default function KpiCards({
                   color: "#059669",
                 }}
               >
-                <TrendingUpIcon fontSize="small" />
+                <TrendingUpIcon />
               </Box>
-              <Box sx={{ minWidth: 0 }}>
+              <Box>
                 <Typography
                   variant="caption"
                   color="text.secondary"
                   fontWeight={600}
-                  sx={{
-                    fontSize: { xs: "0.64rem", sm: "0.75rem" },
-                    display: "block",
-                  }}
                 >
-                  TOP PRIHOD (MESEC)
+                  TOP KATEGORIJA PRIHODA OVOG MESECA
                 </Typography>
-                <Typography
-                  variant="h6"
-                  noWrap
-                  sx={{ fontSize: { xs: "0.92rem", sm: "1.25rem" } }}
-                >
+                <Typography variant="h6">
                   {topIncomeCategory
                     ? topIncomeCategory.category
-                    : "Nema prihoda"}
+                    : "Nema zabeleženih prihoda"}
                 </Typography>
               </Box>
             </Box>
             {topIncomeCategory && (
               <Chip
                 color="success"
-                size="small"
-                sx={{ fontWeight: 700, px: 0.5, height: { xs: 24, sm: 32 } }}
-                label={formatMoney(
-                  topIncomeCategory.totalConverted,
-                  displayCurrency,
-                )}
+                sx={{ fontWeight: 700, px: 0.5, height: 32 }}
+                label={`Ukupno: ${formatMoney(topIncomeCategory.totalConverted, displayCurrency)}`}
               />
             )}
           </CardContent>
