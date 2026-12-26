@@ -178,18 +178,6 @@ export default function DashboardPage() {
     rateMap,
   );
 
-  const topCategoryConverted = topCategory
-    ? {
-        ...topCategory,
-        totalConverted: convertAmount(
-          topCategory.totalSpent,
-          1,
-          displayCurrency,
-          rateMap,
-        ),
-      }
-    : null;
-
   const periodSource = useMemo(() => {
     if (period === "day") {
       return {
@@ -249,10 +237,15 @@ export default function DashboardPage() {
   }, [periodSource.expenses, displayCurrency, rateMap]);
 
   const activeTopExpenseCategory = useMemo(() => {
-    if (period === "month" && topCategoryConverted) {
+    if (period === "month" && topCategory) {
       return {
-        name: topCategoryConverted.category,
-        value: topCategoryConverted.totalConverted,
+        name: topCategory.category,
+        value: convertAmount(
+          topCategory.totalSpent,
+          1,
+          displayCurrency,
+          rateMap,
+        ),
       };
     }
     if (!categoryBreakdown.length) return null;
@@ -260,7 +253,7 @@ export default function DashboardPage() {
       name: categoryBreakdown[0].name,
       value: categoryBreakdown[0].value,
     };
-  }, [period, topCategoryConverted, categoryBreakdown]);
+  }, [period, topCategory, categoryBreakdown, displayCurrency, rateMap]);
 
   const donutBackground = useMemo(() => {
     if (!categoryBreakdown.length || periodExpense <= 0) {
