@@ -18,11 +18,15 @@ import {
   Stack,
   Alert,
   Grid,
+  alpha,
+  useTheme,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import DownloadIcon from "@mui/icons-material/Download";
+import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
 import {
@@ -35,8 +39,10 @@ import {
 } from "../api/transactionApi";
 import { buildRateMap, convertAmount, formatMoney } from "../utils/currency";
 import TransactionModal from "../components/TransactionModal";
+import ConfirmDeleteDialog from "../components/ConfirmDeleteDialog";
 
 export default function TransactionsPage() {
+  const theme = useTheme();
   const { user } = useAuth();
   const { displayCurrency } = usePreferences();
 
@@ -49,6 +55,8 @@ export default function TransactionsPage() {
   const [error, setError] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
+  const [deletingTx, setDeletingTx] = useState(null);
+  const [deletingLoading, setDeletingLoading] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!user?.id) return;
@@ -114,15 +122,20 @@ export default function TransactionsPage() {
     await loadData();
   };
 
-  const handleDelete = async (tx) => {
+  const handleConfirmDelete = async () => {
+    if (!deletingTx) return;
+    setDeletingLoading(true);
     try {
-      await deleteTransaction(tx.id, {
+      await deleteTransaction(deletingTx.id, {
         userId: user.id,
-        transactionType: tx.transactionType,
+        transactionType: deletingTx.transactionType,
       });
+      setDeletingTx(null);
       await loadData();
     } catch (err) {
       setError(err.response?.data?.message || "Brisanje nije uspelo.");
+    } finally {
+      setDeletingLoading(false);
     }
   };
 
@@ -162,8 +175,13 @@ export default function TransactionsPage() {
 
   return (
     <Stack
-      spacing={2.5}
-      sx={{ pb: { xs: "calc(96px + env(safe-area-inset-bottom))", md: 3 } }}
+      spacing={2.25}
+      sx={{
+        width: "100%",
+        maxWidth: "100%",
+        overflowX: "hidden",
+        pb: { xs: "calc(96px + env(safe-area-inset-bottom))", md: 3 },
+      }}
     >
       <Box
         sx={{
@@ -174,10 +192,18 @@ export default function TransactionsPage() {
           gap: 1.5,
         }}
       >
-        <Typography variant="h5">Transakcije</Typography>
+        <Box>
+          <Typography variant="h5" fontWeight={700}>
+            Transakcije
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {filteredTransactions.length} stavki • {displayCurrency}
+          </Typography>
+        </Box>
         <Stack direction="row" spacing={1}>
           <Button
             variant="outlined"
+            size="small"
             startIcon={<DownloadIcon />}
             onClick={handleExportCsv}
           >
@@ -185,6 +211,7 @@ export default function TransactionsPage() {
           </Button>
           <Button
             variant="contained"
+            size="small"
             startIcon={<AddIcon />}
             onClick={() => {
               setEditingTx(null);
@@ -198,20 +225,22 @@ export default function TransactionsPage() {
 
       {error && <Alert severity="error">{error}</Alert>}
 
-      <Card>
-        <CardContent>
-          <Grid container spacing={2}>
+      <Card sx={{ borderRadius: 3 }}>
+        <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+          <Grid container spacing={1.5}>
             <Grid item xs={12} sm={4}>
               <TextField
                 fullWidth
+                size="small"
                 label="Pretraga opisa ili kategorije"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </Grid>
-            <Grid item xs={12} sm={4}>
+            <Grid item xs={6} sm={4}>
               <TextField
                 fullWidth
+                size="small"
                 select
                 label="Tip"
                 value={typeFilter}
@@ -222,9 +251,10 @@ export default function TransactionsPage() {
                 <MenuItem value="expense">Rashodi</MenuItem>
               </TextField>
             </Grid>
-            <Grid item xs={12} sm={4}>
+            <Grid item xs={6} sm={4}>
               <TextField
                 fullWidth
+                size="small"
                 select
                 label="Kategorija"
                 value={categoryFilter}
@@ -242,7 +272,155 @@ export default function TransactionsPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Stack spacing={1.25} sx={{ display: { xs: "flex", md: "none" } }}>
+        {filteredTransactions.length === 0 ? (
+          <Card sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ py: 4, textAlign: "center" }}>
+              <Typography variant="body2" color="text.secondary">
+                Nema transakcija za izabrane filtere.
+              </Typography>
+            </CardContent>
+          </Card>
+        ) : (
+          filteredTransactions.map((tx) => {
+            const isIncome = tx.transactionType === "income";
+            const accent = isIncome ? "#059669" : "#dc2626";
+            const converted = convertAmount(
+              tx.amount,
+              tx.currencyId,
+              displayCurrency,
+              rateMap,
+            );
+            return (
+              <Card
+                key={`${tx.transactionType}-${tx.id}`}
+                sx={{
+                  borderRadius: 3,
+                  border: "1px solid",
+                  borderColor: "divider",
+                }}
+              >
+                <CardContent sx={{ p: 1.75, "&:last-child": { pb: 1.75 } }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      justifyContent: "space-between",
+                      gap: 1.25,
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 1.25,
+                        minWidth: 0,
+                        flex: 1,
+                      }}
+                    >
+                      <Box
+                        sx={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 2.25,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                          bgcolor: alpha(accent, 0.14),
+                          color: accent,
+                        }}
+                      >
+                        {isIncome ? (
+                          <ArrowUpwardIcon fontSize="small" />
+                        ) : (
+                          <ArrowDownwardIcon fontSize="small" />
+                        )}
+                      </Box>
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
+                        <Typography variant="subtitle2" fontWeight={700} noWrap>
+                          {tx.category}
+                        </Typography>
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                          noWrap
+                          sx={{ fontSize: "0.78rem" }}
+                        >
+                          {tx.description || "Bez opisa"}
+                        </Typography>
+                      </Box>
+                    </Box>
+
+                    <Box sx={{ textAlign: "right", flexShrink: 0 }}>
+                      <Typography
+                        variant="subtitle2"
+                        fontWeight={700}
+                        sx={{ color: accent, whiteSpace: "nowrap" }}
+                      >
+                        {isIncome ? "+" : "-"}
+                        {formatMoney(converted, displayCurrency)}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ display: "block" }}
+                      >
+                        {new Date(tx.date).toLocaleDateString("sr-RS")}
+                      </Typography>
+                    </Box>
+                  </Box>
+
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      mt: 1.25,
+                      pt: 1,
+                      borderTop: "1px solid",
+                      borderColor: alpha(theme.palette.divider, 0.6),
+                    }}
+                  >
+                    <Chip
+                      size="small"
+                      color={isIncome ? "success" : "error"}
+                      variant="outlined"
+                      label={isIncome ? "Prihod" : "Rashod"}
+                      sx={{ height: 22, fontWeight: 600 }}
+                    />
+                    <Stack direction="row" spacing={0.5}>
+                      <IconButton
+                        size="small"
+                        onClick={() => {
+                          setEditingTx(tx);
+                          setModalOpen(true);
+                        }}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        color="error"
+                        onClick={() => setDeletingTx(tx)}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </Stack>
+                  </Box>
+                </CardContent>
+              </Card>
+            );
+          })
+        )}
+      </Stack>
+
+      <Card
+        sx={{
+          display: { xs: "none", md: "block" },
+          borderRadius: 3,
+        }}
+      >
         <TableContainer>
           <Table>
             <TableHead>
@@ -257,6 +435,7 @@ export default function TransactionsPage() {
             </TableHead>
             <TableBody>
               {filteredTransactions.map((tx) => {
+                const isIncome = tx.transactionType === "income";
                 const converted = convertAmount(
                   tx.amount,
                   tx.currencyId,
@@ -268,12 +447,8 @@ export default function TransactionsPage() {
                     <TableCell>
                       <Chip
                         size="small"
-                        color={
-                          tx.transactionType === "income" ? "success" : "error"
-                        }
-                        label={
-                          tx.transactionType === "income" ? "Prihod" : "Rashod"
-                        }
+                        color={isIncome ? "success" : "error"}
+                        label={isIncome ? "Prihod" : "Rashod"}
                       />
                     </TableCell>
                     <TableCell>{tx.category}</TableCell>
@@ -297,7 +472,7 @@ export default function TransactionsPage() {
                       <IconButton
                         size="small"
                         color="error"
-                        onClick={() => handleDelete(tx)}
+                        onClick={() => setDeletingTx(tx)}
                       >
                         <DeleteIcon fontSize="small" />
                       </IconButton>
@@ -320,6 +495,29 @@ export default function TransactionsPage() {
         initialData={editingTx}
         categories={categories}
         currencies={currencies}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deletingTx)}
+        title="Obriši transakciju"
+        description={
+          deletingTx
+            ? `Da li ste sigurni da želite da obrišete transakciju "${deletingTx.category}" (${formatMoney(
+                convertAmount(
+                  deletingTx.amount,
+                  deletingTx.currencyId,
+                  displayCurrency,
+                  rateMap,
+                ),
+                displayCurrency,
+              )})?`
+            : ""
+        }
+        loading={deletingLoading}
+        onClose={() => {
+          if (!deletingLoading) setDeletingTx(null);
+        }}
+        onConfirm={handleConfirmDelete}
       />
     </Stack>
   );
