@@ -22,6 +22,20 @@ import {
   scanReceiptQrFromImageData,
 } from "../utils/receiptQrParser";
 
+const createInitialForm = (currencies) => {
+  const rsd = (currencies || []).find(
+    (c) => String(c.code || "").toUpperCase() === "RSD",
+  );
+  return {
+    transactionType: "expense",
+    amount: "",
+    currencyId: rsd ? rsd.id : (currencies?.[0]?.id ?? ""),
+    categoryId: "",
+    date: new Date().toISOString().slice(0, 10),
+    description: "",
+  };
+};
+
 export default function TransactionModal({
   open,
   onClose,
@@ -36,27 +50,21 @@ export default function TransactionModal({
   const rafRef = useRef(null);
 
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState({ severity: "info", message: "" });
-  const [form, setForm] = useState({
-    transactionType: "expense",
-    amount: "",
-    currencyId: "",
-    categoryId: "",
-    date: new Date().toISOString().slice(0, 10),
-    description: "",
-  });
+  const [form, setForm] = useState(() => createInitialForm(currencies));
 
   useEffect(() => {
-    if (open && currencies?.length && !form.currencyId) {
-      const rsd = currencies.find(
-        (c) => String(c.code || "").toUpperCase() === "RSD",
-      );
-      setForm((prev) => ({
-        ...prev,
-        currencyId: rsd ? rsd.id : currencies[0].id,
-      }));
-    }
-  }, [open, currencies, form.currencyId]);
+    if (!open) return;
+    setForm((prev) => {
+      const initial = createInitialForm(currencies);
+      return {
+        ...initial,
+        currencyId: prev.currencyId || initial.currencyId,
+      };
+    });
+    setStatus({ severity: "info", message: "" });
+  }, [open, currencies]);
 
   const stopCamera = () => {
     if (rafRef.current) {
@@ -167,12 +175,56 @@ export default function TransactionModal({
   };
 
   const handleSave = async () => {
-    await onSubmit({
-      ...form,
-      amount: Number(form.amount),
-    });
+    const numericAmount = Number(String(form.amount).replace(",", "."));
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setStatus({
+        severity: "error",
+        message: "Unesi ispravan iznos veći od 0.",
+      });
+      return;
+    }
+
+    if (!form.currencyId) {
+      setStatus({
+        severity: "error",
+        message: "Izaberi valutu.",
+      });
+      return;
+    }
+
+    if (!form.categoryId) {
+      setStatus({
+        severity: "error",
+        message: "Izaberi kategoriju.",
+      });
+      return;
+    }
+
+    setSaving(true);
     setStatus({ severity: "info", message: "" });
-    onClose();
+    try {
+      await onSubmit({
+        transactionType: form.transactionType,
+        amount: numericAmount,
+        currencyId: Number(form.currencyId) || form.currencyId,
+        categoryId: Number(form.categoryId) || form.categoryId,
+        date: form.date,
+        description: form.description.trim(),
+      });
+      stopCamera();
+      setForm(createInitialForm(currencies));
+      onClose();
+    } catch (err) {
+      setStatus({
+        severity: "error",
+        message:
+          err?.response?.data?.message ||
+          err?.message ||
+          "Greška pri čuvanju transakcije.",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const activeCategories =
@@ -412,9 +464,11 @@ export default function TransactionModal({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Otkaži</Button>
-        <Button variant="contained" onClick={handleSave}>
-          Sačuvaj
+        <Button onClick={onClose} disabled={saving}>
+          Otkaži
+        </Button>
+        <Button variant="contained" onClick={handleSave} disabled={saving}>
+          {saving ? "Čuvanje..." : "Sačuvaj"}
         </Button>
       </DialogActions>
     </Dialog>
