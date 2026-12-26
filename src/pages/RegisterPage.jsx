@@ -28,7 +28,7 @@ export default function RegisterPage() {
     setError("");
     try {
       await register({ name: name.trim(), email: email.trim(), password });
-      navigate("/verify-email", { state: { email: email.trim() } });
+      navigate("/login");
     } catch (err) {
       setError(err.response?.data?.message || "Registracija nije uspela.");
     } finally {
