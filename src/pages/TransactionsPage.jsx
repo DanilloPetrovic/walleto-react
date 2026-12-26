@@ -125,6 +125,7 @@ export default function TransactionsPage() {
   const handleConfirmDelete = async () => {
     if (!deletingTx) return;
     setDeletingLoading(true);
+    setError("");
     try {
       await deleteTransaction(deletingTx.id, {
         userId: user.id,
