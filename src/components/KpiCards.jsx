@@ -119,14 +119,14 @@ export default function KpiCards({
           : undefined,
       }}
     >
-      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+      <CardContent sx={{ p: { xs: 1.75, sm: 2.5 } }}>
         <Box
           sx={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "flex-start",
-            gap: 0.75,
-            mb: { xs: 1, sm: 1.75 },
+            gap: { xs: 1.5, sm: 2.5 },
+            mb: { xs: 1.25, sm: 1.75 },
           }}
         >
           <Typography
@@ -136,15 +136,18 @@ export default function KpiCards({
             sx={{
               fontSize: { xs: "0.74rem", sm: "0.875rem" },
               lineHeight: 1.25,
+              flex: 1,
+              minWidth: 0,
             }}
           >
             {card.title}
           </Typography>
           <Box
             sx={{
-              width: { xs: 28, sm: 36 },
-              height: { xs: 28, sm: 36 },
+              width: { xs: 32, sm: 38 },
+              height: { xs: 32, sm: 38 },
               flexShrink: 0,
+              ml: 1,
               borderRadius: 2.25,
               display: "flex",
               alignItems: "center",
@@ -182,7 +185,7 @@ export default function KpiCards({
   );
 
   return (
-    <Grid container spacing={{ xs: 1.25, sm: 2.25 }}>
+    <Grid container spacing={{ xs: 1.75, sm: 2.25 }}>
       {cardRows.map((row, rowIndex) => (
         <Grid item xs={12} key={rowIndex}>
           <Box
@@ -190,7 +193,7 @@ export default function KpiCards({
               display: "grid",
               gridTemplateColumns:
                 row.length === 1 ? "1fr" : "repeat(2, minmax(0, 1fr))",
-              gap: { xs: 1.25, sm: 2.25 },
+              gap: { xs: 1.75, sm: 2.25 },
               alignItems: "stretch",
             }}
           >
@@ -211,35 +214,37 @@ export default function KpiCards({
           sx={{
             display: "grid",
             gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-            gap: { xs: 1.25, sm: 2.25 },
+            gap: { xs: 1.75, sm: 2.25 },
             alignItems: "stretch",
           }}
         >
           <Card sx={{ width: "100%", height: "100%" }}>
             <CardContent
               sx={{
-                p: { xs: 1.5, sm: 2.25 },
+                p: { xs: 1.75, sm: 2.5 },
                 height: "100%",
                 display: "flex",
                 flexDirection: { xs: "column", sm: "row" },
                 alignItems: { xs: "flex-start", sm: "center" },
                 justifyContent: "space-between",
-                gap: { xs: 1, sm: 2 },
+                gap: { xs: 1.25, sm: 2 },
               }}
             >
               <Box
                 sx={{
                   display: "flex",
                   alignItems: "center",
-                  gap: { xs: 1, sm: 1.75 },
+                  gap: { xs: 1.5, sm: 2 },
                   minWidth: 0,
+                  flex: 1,
                 }}
               >
                 <Box
                   sx={{
-                    width: { xs: 34, sm: 44 },
-                    height: { xs: 34, sm: 44 },
+                    width: { xs: 36, sm: 44 },
+                    height: { xs: 36, sm: 44 },
                     flexShrink: 0,
+                    mr: 0.5,
                     borderRadius: 2.5,
                     display: "flex",
                     alignItems: "center",
@@ -279,6 +284,7 @@ export default function KpiCards({
                     fontWeight: 700,
                     px: 0.5,
                     height: { xs: 24, sm: 32 },
+                    ml: { sm: "auto" },
                   }}
                   label={formatMoney(
                     topCategory.totalConverted,
@@ -292,28 +298,30 @@ export default function KpiCards({
           <Card sx={{ width: "100%", height: "100%" }}>
             <CardContent
               sx={{
-                p: { xs: 1.5, sm: 2.25 },
+                p: { xs: 1.75, sm: 2.5 },
                 height: "100%",
                 display: "flex",
                 flexDirection: { xs: "column", sm: "row" },
                 alignItems: { xs: "flex-start", sm: "center" },
                 justifyContent: "space-between",
-                gap: { xs: 1, sm: 2 },
+                gap: { xs: 1.25, sm: 2 },
               }}
             >
               <Box
                 sx={{
                   display: "flex",
                   alignItems: "center",
-                  gap: { xs: 1, sm: 1.75 },
+                  gap: { xs: 1.5, sm: 2 },
                   minWidth: 0,
+                  flex: 1,
                 }}
               >
                 <Box
                   sx={{
-                    width: { xs: 34, sm: 44 },
-                    height: { xs: 34, sm: 44 },
+                    width: { xs: 36, sm: 44 },
+                    height: { xs: 36, sm: 44 },
                     flexShrink: 0,
+                    mr: 0.5,
                     borderRadius: 2.5,
                     display: "flex",
                     alignItems: "center",
@@ -355,6 +363,7 @@ export default function KpiCards({
                     fontWeight: 700,
                     px: 0.5,
                     height: { xs: 24, sm: 32 },
+                    ml: { sm: "auto" },
                   }}
                   label={formatMoney(
                     topIncomeCategory.totalConverted,

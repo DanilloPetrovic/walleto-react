@@ -6,8 +6,22 @@ import {
   Stack,
   LinearProgress,
   Alert,
+  FormControl,
+  Select,
+  MenuItem,
+  Grid,
+  Card,
+  CardContent,
+  Chip,
+  alpha,
+  useTheme,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
+import TrendingUpIcon from "@mui/icons-material/TrendingUp";
+import TrendingDownIcon from "@mui/icons-material/TrendingDown";
+import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
+import ShowChartIcon from "@mui/icons-material/ShowChart";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
 import {
@@ -25,16 +39,35 @@ import {
   buildRateMap,
   convertAmount,
   sumTransactionsConverted,
+  formatMoney,
 } from "../utils/currency";
-import KpiCards from "../components/KpiCards";
-import AnalyticsCharts from "../components/AnalyticsCharts";
 import TransactionModal from "../components/TransactionModal";
 import LoadingScreen from "../components/LoadingScreen";
 
+const PALETTE = [
+  "#ef4444",
+  "#f97316",
+  "#eab308",
+  "#10b981",
+  "#06b6d4",
+  "#3b82f6",
+  "#8b5cf6",
+  "#ec4899",
+];
+
+function getDaysElapsed(period, now) {
+  if (period === "day") return 1;
+  if (period === "week")
+    return Math.max(1, now.getDay() === 0 ? 7 : now.getDay());
+  return Math.max(1, now.getDate());
+}
+
 export default function DashboardPage() {
+  const theme = useTheme();
   const { user } = useAuth();
   const { displayCurrency } = usePreferences();
 
+  const [period, setPeriod] = useState("month");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [money, setMoney] = useState({
@@ -157,30 +190,415 @@ export default function DashboardPage() {
       }
     : null;
 
-  const topIncomeCategoryConverted = useMemo(() => {
-    const grouped = {};
-    (monthData.incomes || []).forEach((inc) => {
-      const name = inc.category?.name || "Ostalo";
+  const periodSource = useMemo(() => {
+    if (period === "day") {
+      return {
+        incomes: todayData.incomes || [],
+        expenses: todayData.expenses || [],
+      };
+    }
+    if (period === "week") {
+      return {
+        incomes: weekData.incomes || [],
+        expenses: weekData.expenses || [],
+      };
+    }
+    return {
+      incomes: monthData.incomes || [],
+      expenses: monthData.expenses || [],
+    };
+  }, [period, todayData, weekData, monthData]);
+
+  const periodIncome =
+    period === "day"
+      ? todayIncomeConverted
+      : period === "week"
+        ? weekIncomeConverted
+        : monthIncomeConverted;
+
+  const periodExpense =
+    period === "day"
+      ? todayExpenseConverted
+      : period === "week"
+        ? weekExpenseConverted
+        : monthExpenseConverted;
+
+  const daysElapsed = getDaysElapsed(period, new Date());
+  const averageSpent = periodExpense / daysElapsed;
+
+  const categoryBreakdown = useMemo(() => {
+    const grouped = new Map();
+    for (const exp of periodSource.expenses) {
+      const name = exp.category?.name || exp.categoryName || "Ostalo";
       const val = convertAmount(
-        inc.amount,
-        inc.currencyId,
+        exp.amount,
+        exp.currencyId,
         displayCurrency,
         rateMap,
       );
-      grouped[name] = (grouped[name] || 0) + val;
+      grouped.set(name, (grouped.get(name) || 0) + val);
+    }
+
+    return Array.from(grouped.entries())
+      .map(([name, value], idx) => ({
+        name,
+        value,
+        color: PALETTE[idx % PALETTE.length],
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [periodSource.expenses, displayCurrency, rateMap]);
+
+  const activeTopExpenseCategory = useMemo(() => {
+    if (period === "month" && topCategoryConverted) {
+      return {
+        name: topCategoryConverted.category,
+        value: topCategoryConverted.totalConverted,
+      };
+    }
+    if (!categoryBreakdown.length) return null;
+    return {
+      name: categoryBreakdown[0].name,
+      value: categoryBreakdown[0].value,
+    };
+  }, [period, topCategoryConverted, categoryBreakdown]);
+
+  const donutBackground = useMemo(() => {
+    if (!categoryBreakdown.length || periodExpense <= 0) {
+      return alpha(theme.palette.text.secondary, 0.16);
+    }
+    let deg = 0;
+    const stops = categoryBreakdown.map((cat) => {
+      const start = deg;
+      const end = deg + (cat.value / periodExpense) * 360;
+      deg = end;
+      return `${cat.color} ${start.toFixed(2)}deg ${end.toFixed(2)}deg`;
     });
-    const entries = Object.entries(grouped).sort((a, b) => b[1] - a[1]);
-    if (!entries.length) return null;
-    return { category: entries[0][0], totalConverted: entries[0][1] };
-  }, [monthData.incomes, displayCurrency, rateMap]);
+    return `conic-gradient(${stops.join(", ")})`;
+  }, [categoryBreakdown, periodExpense, theme.palette.text.secondary]);
+
+  const periodLabel =
+    period === "day" ? "danu" : period === "week" ? "nedelji" : "mesecu";
 
   const handleCreate = async (payload) => {
     await createTransaction(payload);
     await loadAllStats();
   };
 
+  const statIconBoxSx = (accentColor) => ({
+    width: 34,
+    height: 34,
+    borderRadius: 2,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    ml: 1,
+    bgcolor: alpha(accentColor, 0.14),
+    color: accentColor,
+  });
+
+  const statHeaderSx = {
+    display: "flex",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: 1,
+    mb: 1,
+  };
+
+  const totalCard = (
+    <Card
+      sx={{
+        height: "100%",
+        minWidth: 0,
+        background: `linear-gradient(135deg, ${alpha(
+          theme.palette.primary.main,
+          0.14,
+        )}, ${alpha(theme.palette.secondary.main, 0.06)})`,
+      }}
+    >
+      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+        <Box sx={statHeaderSx}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            fontWeight={600}
+            sx={{ flex: 1, minWidth: 0 }}
+          >
+            Ukupno
+          </Typography>
+          <Box sx={statIconBoxSx(theme.palette.primary.main)}>
+            <AccountBalanceWalletIcon fontSize="small" />
+          </Box>
+        </Box>
+        <Typography
+          variant="h5"
+          fontWeight={700}
+          sx={{ wordBreak: "break-word" }}
+        >
+          {formatMoney(balanceConverted || money.currentMoney, displayCurrency)}
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          Ukupan saldo
+        </Typography>
+      </CardContent>
+    </Card>
+  );
+
+  const incomeCard = (
+    <Card sx={{ height: "100%", minWidth: 0 }}>
+      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+        <Box sx={statHeaderSx}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            fontWeight={600}
+            sx={{ flex: 1, minWidth: 0 }}
+          >
+            Prihod ({periodLabel})
+          </Typography>
+          <Box sx={statIconBoxSx("#059669")}>
+            <TrendingUpIcon fontSize="small" />
+          </Box>
+        </Box>
+        <Typography
+          variant="h5"
+          fontWeight={700}
+          sx={{
+            fontSize: { xs: "1.05rem", sm: "1.5rem" },
+            wordBreak: "break-word",
+          }}
+        >
+          {formatMoney(periodIncome, displayCurrency)}
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          Priliv u periodu
+        </Typography>
+      </CardContent>
+    </Card>
+  );
+
+  const expenseCard = (
+    <Card sx={{ height: "100%", minWidth: 0 }}>
+      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+        <Box sx={statHeaderSx}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            fontWeight={600}
+            sx={{ flex: 1, minWidth: 0 }}
+          >
+            Potrošnja ({periodLabel})
+          </Typography>
+          <Box sx={statIconBoxSx("#dc2626")}>
+            <TrendingDownIcon fontSize="small" />
+          </Box>
+        </Box>
+        <Typography
+          variant="h5"
+          fontWeight={700}
+          sx={{
+            fontSize: { xs: "1.05rem", sm: "1.5rem" },
+            wordBreak: "break-word",
+          }}
+        >
+          {formatMoney(periodExpense, displayCurrency)}
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          Odliv u periodu
+        </Typography>
+      </CardContent>
+    </Card>
+  );
+
+  const topCategoryCard = (
+    <Card sx={{ height: "100%", minWidth: 0 }}>
+      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+        <Box sx={statHeaderSx}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            fontWeight={600}
+            sx={{ flex: 1, minWidth: 0 }}
+          >
+            Top kategorija potrošnje
+          </Typography>
+          <Box sx={statIconBoxSx("#d97706")}>
+            <EmojiEventsIcon fontSize="small" />
+          </Box>
+        </Box>
+        <Typography
+          variant="h6"
+          fontWeight={700}
+          noWrap
+          sx={{ fontSize: { xs: "0.95rem", sm: "1.25rem" } }}
+        >
+          {activeTopExpenseCategory
+            ? activeTopExpenseCategory.name
+            : "Nema rashoda"}
+        </Typography>
+        {activeTopExpenseCategory && (
+          <Chip
+            size="small"
+            color="error"
+            sx={{ mt: 0.75, fontWeight: 700 }}
+            label={formatMoney(activeTopExpenseCategory.value, displayCurrency)}
+          />
+        )}
+      </CardContent>
+    </Card>
+  );
+
+  const avgSpentCard = (
+    <Card sx={{ height: "100%", minWidth: 0 }}>
+      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+        <Box sx={statHeaderSx}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            fontWeight={600}
+            sx={{ flex: 1, minWidth: 0 }}
+          >
+            Prosečno potrošeno ({periodLabel})
+          </Typography>
+          <Box sx={statIconBoxSx("#7c3aed")}>
+            <ShowChartIcon fontSize="small" />
+          </Box>
+        </Box>
+        <Typography
+          variant="h5"
+          fontWeight={700}
+          sx={{
+            fontSize: { xs: "1.05rem", sm: "1.5rem" },
+            wordBreak: "break-word",
+          }}
+        >
+          {formatMoney(averageSpent, displayCurrency)}
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          Dnevni prosek ({daysElapsed} {daysElapsed === 1 ? "dan" : "dana"})
+        </Typography>
+      </CardContent>
+    </Card>
+  );
+
+  const chartCard = (
+    <Card sx={{ width: "100%", minWidth: 0 }}>
+      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+        <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 2 }}>
+          Potrošnja po kategorijama ({periodLabel})
+        </Typography>
+
+        <Box
+          sx={{
+            display: "flex",
+            flexDirection: { xs: "column", sm: "row" },
+            alignItems: "center",
+            gap: { xs: 2.5, sm: 4 },
+          }}
+        >
+          <Box
+            sx={{
+              width: { xs: 170, sm: 200 },
+              height: { xs: 170, sm: 200 },
+              borderRadius: "50%",
+              background: donutBackground,
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Box
+              sx={{
+                width: "62%",
+                height: "62%",
+                borderRadius: "50%",
+                bgcolor: "background.paper",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                textAlign: "center",
+                px: 1,
+              }}
+            >
+              <Typography variant="caption" color="text.secondary">
+                Ukupno
+              </Typography>
+              <Typography variant="body2" fontWeight={700} noWrap>
+                {formatMoney(periodExpense, displayCurrency)}
+              </Typography>
+            </Box>
+          </Box>
+
+          <Stack spacing={1.25} sx={{ flex: 1, width: "100%", minWidth: 0 }}>
+            {categoryBreakdown.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                Nema rashoda u izabranom periodu.
+              </Typography>
+            ) : (
+              categoryBreakdown.map((cat) => {
+                const pct =
+                  periodExpense > 0
+                    ? Math.round((cat.value / periodExpense) * 100)
+                    : 0;
+                return (
+                  <Box
+                    key={cat.name}
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 1.5,
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      alignItems="center"
+                      spacing={1.25}
+                      sx={{ minWidth: 0 }}
+                    >
+                      <Box
+                        sx={{
+                          width: 12,
+                          height: 12,
+                          borderRadius: "50%",
+                          bgcolor: cat.color,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <Typography variant="body2" fontWeight={600} noWrap>
+                        {cat.name}
+                      </Typography>
+                    </Stack>
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ whiteSpace: "nowrap" }}
+                    >
+                      {formatMoney(cat.value, displayCurrency)} ({pct}%)
+                    </Typography>
+                  </Box>
+                );
+              })
+            )}
+          </Stack>
+        </Box>
+      </CardContent>
+    </Card>
+  );
+
   return (
-    <Stack spacing={2.5}>
+    <Stack
+      spacing={2.5}
+      sx={{
+        width: "100%",
+        maxWidth: "100%",
+        overflowX: "hidden",
+        pb: { xs: "calc(96px + env(safe-area-inset-bottom))", md: 3 },
+      }}
+    >
       <Box
         sx={{
           display: "flex",
@@ -197,13 +615,23 @@ export default function DashboardPage() {
           </Typography>
         </Box>
 
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => setModalOpen(true)}
-        >
-          Dodaj transakciju
-        </Button>
+        <Stack direction="row" spacing={1.25} alignItems="center">
+          <FormControl size="small" sx={{ minWidth: 130 }}>
+            <Select value={period} onChange={(e) => setPeriod(e.target.value)}>
+              <MenuItem value="day">Dan</MenuItem>
+              <MenuItem value="week">Nedelja</MenuItem>
+              <MenuItem value="month">Mesec</MenuItem>
+            </Select>
+          </FormControl>
+
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => setModalOpen(true)}
+          >
+            Dodaj transakciju
+          </Button>
+        </Stack>
       </Box>
 
       {loading && transactions.length > 0 && <LinearProgress />}
@@ -216,32 +644,58 @@ export default function DashboardPage() {
         />
       ) : (
         <>
-          <KpiCards
-            displayCurrency={displayCurrency}
-            balanceConverted={balanceConverted || money.currentMoney}
-            todayExpenseConverted={todayExpenseConverted}
-            todayIncomeConverted={todayIncomeConverted}
-            weekExpenseConverted={weekExpenseConverted}
-            weekIncomeConverted={weekIncomeConverted}
-            monthExpenseConverted={monthExpenseConverted}
-            monthIncomeConverted={monthIncomeConverted}
-            topCategory={topCategoryConverted}
-            topIncomeCategory={topIncomeCategoryConverted}
-          />
+          <Stack
+            spacing={1.25}
+            sx={{ display: { xs: "flex", md: "none" }, width: "100%" }}
+          >
+            <Box sx={{ width: "100%" }}>{totalCard}</Box>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                gap: 1.25,
+                width: "100%",
+              }}
+            >
+              {incomeCard}
+              {expenseCard}
+            </Box>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                gap: 1.25,
+                width: "100%",
+              }}
+            >
+              {topCategoryCard}
+              {avgSpentCard}
+            </Box>
+            <Box sx={{ width: "100%" }}>{chartCard}</Box>
+          </Stack>
 
-          <AnalyticsCharts
-            displayCurrency={displayCurrency}
-            rateMap={rateMap}
-            transactions={transactions}
-            monthIncomes={monthData.incomes}
-            monthExpenses={monthData.expenses}
-            todayExpenseConverted={todayExpenseConverted}
-            todayIncomeConverted={todayIncomeConverted}
-            weekExpenseConverted={weekExpenseConverted}
-            weekIncomeConverted={weekIncomeConverted}
-            monthExpenseConverted={monthExpenseConverted}
-            monthIncomeConverted={monthIncomeConverted}
-          />
+          <Box sx={{ display: { xs: "none", md: "block" }, width: "100%" }}>
+            <Grid container spacing={2.25}>
+              <Grid item md={4}>
+                {totalCard}
+              </Grid>
+              <Grid item md={4}>
+                {incomeCard}
+              </Grid>
+              <Grid item md={4}>
+                {expenseCard}
+              </Grid>
+              <Grid item md={6}>
+                {topCategoryCard}
+              </Grid>
+              <Grid item md={6}>
+                {avgSpentCard}
+              </Grid>
+              <Grid item md={12}>
+                {chartCard}
+              </Grid>
+            </Grid>
+          </Box>
         </>
       )}
 

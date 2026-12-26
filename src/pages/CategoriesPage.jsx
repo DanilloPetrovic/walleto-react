@@ -171,7 +171,10 @@ export default function CategoriesPage() {
   const list = categories[activeTab] || [];
 
   return (
-    <Stack spacing={2.5}>
+    <Stack
+      spacing={2.5}
+      sx={{ pb: { xs: "calc(96px + env(safe-area-inset-bottom))", md: 3 } }}
+    >
       <Typography variant="h5">Kategorije</Typography>
 
       <Tabs value={activeTab} onChange={(_, val) => setActiveTab(val)}>
@@ -263,10 +266,7 @@ export default function CategoriesPage() {
                     <IconComponent fontSize="small" />
                   </Avatar>
                 </ListItemAvatar>
-                <ListItemText
-                  primary={cat.name}
-                  secondary={cat.iconName ? cat.iconName : `ID: ${cat.id}`}
-                />
+                <ListItemText primary={cat.name} />
               </ListItem>
             );
           })}

@@ -36,6 +36,8 @@ const normalizeDateStr = (raw) => {
   if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
   const euMatch = raw.match(/(\d{2})\.(\d{2})\.(\d{4})/);
   if (euMatch) return `${euMatch[3]}-${euMatch[2]}-${euMatch[1]}`;
+  const slashMatch = raw.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (slashMatch) return `${slashMatch[3]}-${slashMatch[2]}-${slashMatch[1]}`;
   return null;
 };
 
@@ -49,6 +51,18 @@ const parseAmountValue = (raw) => {
   return Number.isFinite(num) && num > 0 ? num : null;
 };
 
+const findCurrencyId = (currencies, code) => {
+  const target = String(code || "RSD").toUpperCase();
+  const match = (currencies || []).find(
+    (c) => String(c.code || "").toUpperCase() === target,
+  );
+  if (match) return match.id;
+  const rsd = (currencies || []).find(
+    (c) => String(c.code || "").toUpperCase() === "RSD",
+  );
+  return rsd ? rsd.id : (currencies?.[0]?.id ?? 1);
+};
+
 export const parseReceiptQrText = (rawText, currencies = []) => {
   const text = String(rawText || "").trim();
   const result = {
@@ -59,10 +73,6 @@ export const parseReceiptQrText = (rawText, currencies = []) => {
     description: "",
   };
 
-  const rsdCur = currencies.find((c) => String(c.code).toUpperCase() === "RSD");
-  const eurCur = currencies.find((c) => String(c.code).toUpperCase() === "EUR");
-  const usdCur = currencies.find((c) => String(c.code).toUpperCase() === "USD");
-
   try {
     const url = new URL(text);
     const params = url.searchParams;
@@ -70,16 +80,31 @@ export const parseReceiptQrText = (rawText, currencies = []) => {
       params.get("amount") ||
       params.get("total") ||
       params.get("amt") ||
-      params.get("iznos");
+      params.get("iznos") ||
+      params.get("sum");
     if (paramAmount) {
       result.amount = parseAmountValue(paramAmount);
     }
     const paramDate =
-      params.get("date") || params.get("datum") || params.get("sdcDateTime");
+      params.get("date") ||
+      params.get("datum") ||
+      params.get("sdcDateTime") ||
+      params.get("dt");
     if (paramDate) {
       result.date = normalizeDateStr(paramDate);
     }
-    if (url.hostname.includes("purs.gov.rs") || url.hostname.includes("suf")) {
+    const shopParam =
+      params.get("merchant") ||
+      params.get("store") ||
+      params.get("name") ||
+      params.get("n");
+    if (shopParam) {
+      result.description = decodeURIComponent(shopParam).trim();
+    }
+    if (
+      !result.description &&
+      (url.hostname.includes("purs.gov.rs") || url.hostname.includes("suf"))
+    ) {
       result.currencyCode = "RSD";
       result.description = `Fiskalni račun (${url.hostname})`;
     }
@@ -93,12 +118,16 @@ export const parseReceiptQrText = (rawText, currencies = []) => {
       if (part.startsWith("N:")) {
         result.description = part.slice(2).trim();
       }
+      if (part.startsWith("DV:") || part.startsWith("D:")) {
+        const normalized = normalizeDateStr(part.slice(part.indexOf(":") + 1));
+        if (normalized) result.date = normalized;
+      }
     }
   }
 
   if (!result.amount) {
     const amountMatch = text.match(
-      /(?:amount|total|iznos|eur|rsd|usd)[:=\s]*([0-9]+(?:[.,][0-9]{1,2})?)/i,
+      /(?:amount|total|iznos|eur|rsd|usd|din)[:=\s]*([0-9]+(?:[.,][0-9]{1,2})?)/i,
     );
     if (amountMatch) {
       result.amount = parseAmountValue(amountMatch[1]);
@@ -121,17 +150,21 @@ export const parseReceiptQrText = (rawText, currencies = []) => {
     result.description = text.slice(0, 120);
   }
 
-  let currencyId = rsdCur ? rsdCur.id : 1;
-  if (result.currencyCode === "EUR" && eurCur) currencyId = eurCur.id;
-  if (result.currencyCode === "USD" && usdCur) currencyId = usdCur.id;
-
   return {
     ...result,
-    currencyId,
+    currencyId: findCurrencyId(currencies, result.currencyCode),
   };
 };
 
 export const scanReceiptQrFromFile = async (file, currencies = []) => {
   const rawText = await decodeImageFileToQr(file);
   return parseReceiptQrText(rawText, currencies);
+};
+
+export const scanReceiptQrFromImageData = (imageData, currencies = []) => {
+  const code = jsQR(imageData.data, imageData.width, imageData.height, {
+    inversionAttempts: "attemptBoth",
+  });
+  if (!code || !code.data) return null;
+  return parseReceiptQrText(code.data, currencies);
 };

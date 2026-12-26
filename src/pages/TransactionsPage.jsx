@@ -161,7 +161,10 @@ export default function TransactionsPage() {
   };
 
   return (
-    <Stack spacing={2.5}>
+    <Stack
+      spacing={2.5}
+      sx={{ pb: { xs: "calc(96px + env(safe-area-inset-bottom))", md: 3 } }}
+    >
       <Box
         sx={{
           display: "flex",
