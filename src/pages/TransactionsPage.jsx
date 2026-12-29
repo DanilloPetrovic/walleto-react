@@ -225,6 +225,14 @@ export default function TransactionsPage() {
         </Box>
         <Stack direction="row" spacing={1}>
           <Button
+            variant="outlined"
+            size="small"
+            startIcon={<DownloadIcon />}
+            onClick={handleExportCsv}
+          >
+            CSV
+          </Button>
+          <Button
             variant="contained"
             size="small"
             startIcon={<AddIcon />}
@@ -240,7 +248,7 @@ export default function TransactionsPage() {
 
       {error && <Alert severity="error">{error}</Alert>}
 
-      <Card sx={{ borderRadius: 1 }}>
+      <Card sx={{ borderRadius: 3 }}>
         <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
           <Grid container spacing={1.5}>
             <Grid item xs={12} sm={4}>
@@ -289,7 +297,7 @@ export default function TransactionsPage() {
 
       <Stack spacing={1.25} sx={{ display: { xs: "flex", md: "none" } }}>
         {filteredTransactions.length === 0 ? (
-          <Card sx={{ borderRadius: 1 }}>
+          <Card sx={{ borderRadius: 3 }}>
             <CardContent sx={{ py: 4, textAlign: "center" }}>
               <Typography variant="body2" color="text.secondary">
                 Nema transakcija za izabrane filtere.
@@ -310,7 +318,7 @@ export default function TransactionsPage() {
               <Card
                 key={`${tx.transactionType}-${tx.id}`}
                 sx={{
-                  borderRadius: 1,
+                  borderRadius: 3,
                   border: "1px solid",
                   borderColor: "divider",
                 }}
