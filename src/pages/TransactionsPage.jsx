@@ -41,6 +41,25 @@ import { buildRateMap, convertAmount, formatMoney } from "../utils/currency";
 import TransactionModal from "../components/TransactionModal";
 import ConfirmDeleteDialog from "../components/ConfirmDeleteDialog";
 
+function formatTxDate(tx) {
+  const candidate = tx?.transactionDate || tx?.date || tx?.createdAt;
+  if (!candidate) return "-";
+  if (typeof candidate === "string") {
+    const isoMatch = candidate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoMatch) {
+      return new Date(
+        Number(isoMatch[1]),
+        Number(isoMatch[2]) - 1,
+        Number(isoMatch[3]),
+      ).toLocaleDateString("sr-RS");
+    }
+  }
+  const parsed = new Date(candidate);
+  return Number.isNaN(parsed.getTime())
+    ? "-"
+    : parsed.toLocaleDateString("sr-RS");
+}
+
 export default function TransactionsPage() {
   const theme = useTheme();
   const { user } = useAuth();
@@ -114,7 +133,10 @@ export default function TransactionsPage() {
 
   const handleSubmit = async (payload) => {
     if (editingTx) {
-      await editTransaction(editingTx.id, payload);
+      await editTransaction(editingTx.id, {
+        ...payload,
+        transactionType: editingTx.transactionType,
+      });
     } else {
       await createTransaction(payload);
     }
@@ -155,7 +177,7 @@ export default function TransactionsPage() {
         tx.transactionType,
         tx.category,
         `"${(tx.description || "").replace(/"/g, '""')}"`,
-        new Date(tx.date).toLocaleDateString("sr-RS"),
+        formatTxDate(tx),
         convertAmount(
           tx.amount,
           tx.currencyId,
@@ -367,7 +389,7 @@ export default function TransactionsPage() {
                         color="text.secondary"
                         sx={{ display: "block" }}
                       >
-                        {new Date(tx.date).toLocaleDateString("sr-RS")}
+                        {formatTxDate(tx)}
                       </Typography>
                     </Box>
                   </Box>
@@ -454,9 +476,7 @@ export default function TransactionsPage() {
                     </TableCell>
                     <TableCell>{tx.category}</TableCell>
                     <TableCell>{tx.description || "-"}</TableCell>
-                    <TableCell>
-                      {new Date(tx.date).toLocaleDateString("sr-RS")}
-                    </TableCell>
+                    <TableCell>{formatTxDate(tx)}</TableCell>
                     <TableCell align="right">
                       {formatMoney(converted, displayCurrency)}
                     </TableCell>

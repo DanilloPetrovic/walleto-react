@@ -1,143 +1,141 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
-  TextField,
   Button,
+  TextField,
   MenuItem,
   Stack,
   Alert,
-  Box,
-  CircularProgress,
 } from "@mui/material";
-import QrCodeScannerIcon from "@mui/icons-material/QrCodeScanner";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
-import { scanReceiptQrFromFile } from "../utils/receiptQrParser";
+
+function toInputDate(value) {
+  if (!value) {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  if (typeof value === "string") {
+    const isoMatch = value.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (isoMatch) return isoMatch[1];
+    const euMatch = value.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+    if (euMatch) return `${euMatch[3]}-${euMatch[2]}-${euMatch[1]}`;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 export default function TransactionModal({
   open,
   onClose,
   onSubmit,
-  initialData = null,
-  categories = { income: [], expense: [] },
-  currencies = [],
+  initialData,
+  categories,
+  currencies,
 }) {
   const { user } = useAuth();
   const { displayCurrency } = usePreferences();
-  const fileInputRef = useRef(null);
 
   const [transactionType, setTransactionType] = useState("expense");
   const [amount, setAmount] = useState("");
   const [currencyId, setCurrencyId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [description, setDescription] = useState("");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => toInputDate(null));
   const [submitting, setSubmitting] = useState(false);
-  const [scanning, setScanning] = useState(false);
-  const [scanMessage, setScanMessage] = useState("");
-  const [error, setError] = useState("");
-
-  const incomeCategories = useMemo(
-    () => categories?.income || [],
-    [categories?.income],
-  );
-
-  const expenseCategories = useMemo(
-    () => categories?.expense || [],
-    [categories?.expense],
-  );
-
-  const activeCategories = useMemo(
-    () => (transactionType === "income" ? incomeCategories : expenseCategories),
-    [transactionType, incomeCategories, expenseCategories],
-  );
+  const [formError, setFormError] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    setError("");
-    setScanMessage("");
+    setFormError("");
+
     if (initialData) {
-      setTransactionType(initialData.transactionType || "expense");
+      const nextType = initialData.transactionType || "expense";
+      setTransactionType(nextType);
       setAmount(initialData.amount ?? "");
-      setCurrencyId(initialData.currencyId ?? currencies[0]?.id ?? "");
-      setCategoryId(initialData.categoryId ?? "");
       setDescription(initialData.description || "");
       setDate(
-        initialData.date
-          ? new Date(initialData.date).toISOString().slice(0, 10)
-          : new Date().toISOString().slice(0, 10),
+        toInputDate(
+          initialData.transactionDate ||
+            initialData.date ||
+            initialData.createdAt,
+        ),
       );
+
+      const matchedCurr =
+        currencies.find(
+          (c) => Number(c.id) === Number(initialData.currencyId),
+        ) ||
+        currencies.find((c) => c.code === displayCurrency) ||
+        currencies[0];
+      setCurrencyId(
+        matchedCurr ? matchedCurr.id : initialData.currencyId || "",
+      );
+
+      const list =
+        nextType === "income"
+          ? categories?.income || []
+          : categories?.expense || [];
+      const catName =
+        typeof initialData.category === "string"
+          ? initialData.category
+          : initialData.category?.name;
+      const matchedCat =
+        list.find((c) => Number(c.id) === Number(initialData.categoryId)) ||
+        list.find((c) => c.name === catName) ||
+        list[0];
+      setCategoryId(matchedCat ? matchedCat.id : initialData.categoryId || "");
     } else {
       setTransactionType("expense");
       setAmount("");
-      const preferred =
-        currencies.find((c) => c.code === displayCurrency) || currencies[0];
-      setCurrencyId(preferred?.id ?? "");
-      setCategoryId(expenseCategories[0]?.id ?? "");
       setDescription("");
-      setDate(new Date().toISOString().slice(0, 10));
+      setDate(toInputDate(null));
+
+      const defaultCurr =
+        currencies.find((c) => c.code === displayCurrency) || currencies[0];
+      setCurrencyId(defaultCurr ? defaultCurr.id : "");
+
+      const firstExpense = (categories?.expense || [])[0];
+      setCategoryId(firstExpense ? firstExpense.id : "");
     }
-  }, [open, initialData, currencies, displayCurrency, expenseCategories]);
+  }, [open, initialData, categories, currencies, displayCurrency]);
 
-  useEffect(() => {
-    if (!activeCategories.length) return;
-    if (
-      !activeCategories.some((cat) => String(cat.id) === String(categoryId))
-    ) {
-      setCategoryId(activeCategories[0].id);
-    }
-  }, [activeCategories, categoryId]);
+  const activeCategories =
+    transactionType === "income"
+      ? categories?.income || []
+      : categories?.expense || [];
 
-  const handleReceiptFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
-    setError("");
-    setScanMessage("");
-    setScanning(true);
-
-    try {
-      const parsed = await scanReceiptQrFromFile(file, currencies);
-      setTransactionType("expense");
-      if (parsed.amount) {
-        setAmount(String(parsed.amount));
-      }
-      if (parsed.currencyId) {
-        setCurrencyId(parsed.currencyId);
-      }
-      if (parsed.date) {
-        setDate(parsed.date);
-      }
-      if (parsed.description) {
-        setDescription(parsed.description);
-      }
-      setScanMessage("Podaci sa QR koda su učitani u formu.");
-    } catch (err) {
-      setError(err.message || "Greška pri skeniranju QR koda.");
-    } finally {
-      setScanning(false);
-    }
+  const handleTypeChange = (nextType) => {
+    setTransactionType(nextType);
+    const list =
+      nextType === "income"
+        ? categories?.income || []
+        : categories?.expense || [];
+    setCategoryId(list[0]?.id || "");
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError("");
-
-    const numericAmount = Number(amount);
-    if (!numericAmount || numericAmount <= 0) {
-      setError("Unesi ispravan iznos veći od 0.");
+  const handleSave = async () => {
+    setFormError("");
+    if (!user?.id) {
+      setFormError("Korisnik nije prijavljen.");
       return;
     }
-    if (!categoryId) {
-      setError("Izaberi kategoriju.");
+    if (!amount || Number(amount) <= 0) {
+      setFormError("Unesite ispravan iznos.");
       return;
     }
-    if (!currencyId) {
-      setError("Izaberi valutu.");
+    if (!date) {
+      setFormError("Izaberite datum.");
       return;
     }
 
@@ -146,16 +144,19 @@ export default function TransactionModal({
       await onSubmit({
         userId: user.id,
         transactionType,
-        amount: numericAmount,
+        amount: Number(amount),
         currencyId: Number(currencyId),
-        categoryId: Number(categoryId),
+        categoryId: categoryId ? Number(categoryId) : undefined,
         description: description.trim(),
-        date: new Date(date).toISOString(),
+        transactionDate: date,
+        date,
       });
       onClose();
     } catch (err) {
-      setError(
-        err.response?.data?.message || "Čuvanje transakcije nije uspelo.",
+      setFormError(
+        err?.response?.data?.message ||
+          err?.message ||
+          "Čuvanje transakcije nije uspelo.",
       );
     } finally {
       setSubmitting(false);
@@ -163,129 +164,80 @@ export default function TransactionModal({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <form onSubmit={handleSubmit}>
-        <DialogTitle>
-          {initialData ? "Izmeni transakciju" : "Nova transakcija"}
-        </DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            {error && <Alert severity="error">{error}</Alert>}
-            {scanMessage && <Alert severity="success">{scanMessage}</Alert>}
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle>
+        {initialData ? "Izmeni transakciju" : "Nova transakcija"}
+      </DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          {formError && <Alert severity="error">{formError}</Alert>}
 
-            <Box>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                hidden
-                onChange={handleReceiptFileChange}
-              />
-              <Button
-                type="button"
-                variant="outlined"
-                startIcon={
-                  scanning ? (
-                    <CircularProgress size={18} />
-                  ) : (
-                    <QrCodeScannerIcon />
-                  )
-                }
-                onClick={() => fileInputRef.current?.click()}
-                disabled={submitting || scanning}
-                fullWidth
-              >
-                {scanning
-                  ? "Skeniranje QR koda..."
-                  : "Skeniraj QR kod sa računa"}
-              </Button>
-            </Box>
-
-            <TextField
-              select
-              label="Tip transakcije"
-              value={transactionType}
-              onChange={(e) => setTransactionType(e.target.value)}
-              fullWidth
-            >
-              <MenuItem value="expense">Rashod</MenuItem>
-              <MenuItem value="income">Prihod</MenuItem>
-            </TextField>
-
-            <TextField
-              label="Iznos"
-              type="number"
-              inputProps={{ step: "any", min: "0" }}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required
-              fullWidth
-            />
-
-            <TextField
-              select
-              label="Valuta"
-              value={currencyId}
-              onChange={(e) => setCurrencyId(e.target.value)}
-              required
-              fullWidth
-            >
-              {currencies.map((curr) => (
-                <MenuItem key={curr.id} value={curr.id}>
-                  {curr.code} ({curr.symbol})
-                </MenuItem>
-              ))}
-            </TextField>
-
-            <TextField
-              select
-              label="Kategorija"
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              required
-              fullWidth
-            >
-              {activeCategories.map((cat) => (
-                <MenuItem key={cat.id} value={cat.id}>
-                  {cat.name}
-                </MenuItem>
-              ))}
-            </TextField>
-
-            <TextField
-              label="Datum"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              InputLabelProps={{ shrink: true }}
-              required
-              fullWidth
-            />
-
-            <TextField
-              label="Opis"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              multiline
-              rows={2}
-              fullWidth
-            />
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={onClose} disabled={submitting || scanning}>
-            Otkaži
-          </Button>
-          <Button
-            type="submit"
-            variant="contained"
-            disabled={submitting || scanning}
+          <TextField
+            select
+            label="Tip"
+            value={transactionType}
+            onChange={(e) => handleTypeChange(e.target.value)}
           >
-            {submitting ? "Čuvanje..." : "Sačuvaj"}
-          </Button>
-        </DialogActions>
-      </form>
+            <MenuItem value="expense">Rashod</MenuItem>
+            <MenuItem value="income">Prihod</MenuItem>
+          </TextField>
+
+          <TextField
+            type="number"
+            label="Iznos"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+
+          <TextField
+            select
+            label="Valuta"
+            value={currencyId}
+            onChange={(e) => setCurrencyId(e.target.value)}
+          >
+            {(currencies || []).map((c) => (
+              <MenuItem key={c.id} value={c.id}>
+                {c.code}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <TextField
+            select
+            label="Kategorija"
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+          >
+            {activeCategories.map((cat) => (
+              <MenuItem key={cat.id} value={cat.id}>
+                {cat.name}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <TextField
+            type="date"
+            label="Datum"
+            InputLabelProps={{ shrink: true }}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+
+          <TextField
+            label="Opis"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={submitting}>
+          Otkaži
+        </Button>
+        <Button variant="contained" onClick={handleSave} disabled={submitting}>
+          Sačuvaj
+        </Button>
+      </DialogActions>
     </Dialog>
   );
 }

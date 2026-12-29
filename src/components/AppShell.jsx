@@ -24,6 +24,7 @@ import {
 } from "@mui/material";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
+import HistoryIcon from "@mui/icons-material/History";
 import CategoryIcon from "@mui/icons-material/Category";
 import PersonIcon from "@mui/icons-material/Person";
 import DarkModeIcon from "@mui/icons-material/DarkMode";
@@ -39,6 +40,7 @@ const DRAWER_WIDTH = 260;
 const NAV_ITEMS = [
   { label: "Pregled", path: "/dashboard", icon: <DashboardIcon /> },
   { label: "Transakcije", path: "/transactions", icon: <ReceiptLongIcon /> },
+  { label: "Istorija", path: "/history", icon: <HistoryIcon /> },
   { label: "Kategorije", path: "/categories", icon: <CategoryIcon /> },
   { label: "Profil", path: "/profile", icon: <PersonIcon /> },
 ];
@@ -320,6 +322,7 @@ export default function AppShell({ children }) {
             }}
           >
             <BottomNavigation
+              showLabels
               value={activeNav}
               onChange={(_, newValue) => navigate(newValue)}
               sx={{ bgcolor: "transparent" }}

@@ -16,6 +16,8 @@ import TransactionsPage from "./pages/TransactionsPage";
 import CategoriesPage from "./pages/CategoriesPage";
 import ProfilePage from "./pages/ProfilePage";
 import LoadingScreen from "./components/LoadingScreen";
+import PeriodTransactionsPage from "./pages/PeriodTransactionsPage";
+import HistoryPage from "./pages/HistoryPage";
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -69,6 +71,11 @@ function AppContent() {
             }
           />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route
+            path="/transactions/period"
+            element={<PeriodTransactionsPage />}
+          />
+          <Route path="/history" element={<HistoryPage />} />
         </Routes>
       </BrowserRouter>
     </ThemeProvider>

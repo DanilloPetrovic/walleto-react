@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Box,
   Button,
@@ -55,15 +56,32 @@ const PALETTE = [
   "#ec4899",
 ];
 
-function getDaysElapsed(period, now) {
-  if (period === "day") return 1;
-  if (period === "week")
-    return Math.max(1, now.getDay() === 0 ? 7 : now.getDay());
-  return Math.max(1, now.getDate());
+function getBucketKey(dateValue, period) {
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return null;
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+
+  if (period === "day") {
+    return `${year}-${month}-${day}`;
+  }
+
+  if (period === "week") {
+    const utcDate = new Date(Date.UTC(year, d.getMonth(), d.getDate()));
+    const dayNum = utcDate.getUTCDay() || 7;
+    utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1));
+    const weekNo = Math.ceil(((utcDate - yearStart) / 86400000 + 1) / 7);
+    return `${utcDate.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
+  }
+
+  return `${year}-${month}`;
 }
 
 export default function DashboardPage() {
   const theme = useTheme();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { displayCurrency } = usePreferences();
 
@@ -211,8 +229,37 @@ export default function DashboardPage() {
         ? weekExpenseConverted
         : monthExpenseConverted;
 
-  const daysElapsed = getDaysElapsed(period, new Date());
-  const averageSpent = periodExpense / daysElapsed;
+  const { averageSpent, bucketCount } = useMemo(() => {
+    const expenseTx = transactions.filter(
+      (t) => t.transactionType === "expense",
+    );
+    if (!expenseTx.length) {
+      return { averageSpent: 0, bucketCount: 0 };
+    }
+
+    const buckets = new Map();
+    let totalExpenses = 0;
+
+    for (const tx of expenseTx) {
+      const converted = convertAmount(
+        tx.amount,
+        tx.currencyId,
+        displayCurrency,
+        rateMap,
+      );
+      totalExpenses += converted;
+      const key = getBucketKey(tx.date, period);
+      if (key) {
+        buckets.set(key, (buckets.get(key) || 0) + converted);
+      }
+    }
+
+    const count = Math.max(1, buckets.size);
+    return {
+      averageSpent: totalExpenses / count,
+      bucketCount: buckets.size,
+    };
+  }, [transactions, period, displayCurrency, rateMap]);
 
   const categoryBreakdown = useMemo(() => {
     const grouped = new Map();
@@ -271,6 +318,13 @@ export default function DashboardPage() {
 
   const periodLabel =
     period === "day" ? "danu" : period === "week" ? "nedelji" : "mesecu";
+
+  const averageSubtitle =
+    period === "day"
+      ? `Prosek po danu (${bucketCount} ${bucketCount === 1 ? "dan" : "dana"})`
+      : period === "week"
+        ? `Prosek po nedelji (${bucketCount} ${bucketCount === 1 ? "nedelja" : "nedelja"})`
+        : `Prosek po mesecu (${bucketCount} ${bucketCount === 1 ? "mesec" : "meseci"})`;
 
   const handleCreate = async (payload) => {
     await createTransaction(payload);
@@ -339,7 +393,18 @@ export default function DashboardPage() {
   );
 
   const incomeCard = (
-    <Card sx={{ height: "100%", minWidth: 0 }}>
+    <Card
+      onClick={() =>
+        navigate(`/transactions/period?type=income&period=${period}`)
+      }
+      sx={{
+        height: "100%",
+        minWidth: 0,
+        cursor: "pointer",
+        transition: "transform 0.15s ease, border-color 0.15s ease",
+        "&:hover": { transform: "translateY(-2px)", borderColor: "#059669" },
+      }}
+    >
       <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
         <Box sx={statHeaderSx}>
           <Typography
@@ -372,7 +437,18 @@ export default function DashboardPage() {
   );
 
   const expenseCard = (
-    <Card sx={{ height: "100%", minWidth: 0 }}>
+    <Card
+      onClick={() =>
+        navigate(`/transactions/period?type=expense&period=${period}`)
+      }
+      sx={{
+        height: "100%",
+        minWidth: 0,
+        cursor: "pointer",
+        transition: "transform 0.15s ease, border-color 0.15s ease",
+        "&:hover": { transform: "translateY(-2px)", borderColor: "#dc2626" },
+      }}
+    >
       <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
         <Box sx={statHeaderSx}>
           <Typography
@@ -469,7 +545,7 @@ export default function DashboardPage() {
           {formatMoney(averageSpent, displayCurrency)}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          Dnevni prosek ({daysElapsed} {daysElapsed === 1 ? "dan" : "dana"})
+          {averageSubtitle}
         </Typography>
       </CardContent>
     </Card>
