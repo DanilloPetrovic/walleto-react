@@ -24,7 +24,6 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
-import DownloadIcon from "@mui/icons-material/Download";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import { useAuth } from "../context/AuthContext";
@@ -40,6 +39,7 @@ import {
 import { buildRateMap, convertAmount, formatMoney } from "../utils/currency";
 import TransactionModal from "../components/TransactionModal";
 import ConfirmDeleteDialog from "../components/ConfirmDeleteDialog";
+import LoadingScreen from "../components/LoadingScreen";
 
 function formatTxDate(tx) {
   const candidate = tx?.transactionDate || tx?.date || tx?.createdAt;
@@ -68,6 +68,7 @@ export default function TransactionsPage() {
   const [transactions, setTransactions] = useState([]);
   const [categories, setCategories] = useState({ income: [], expense: [] });
   const [currencies, setCurrencies] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -79,6 +80,7 @@ export default function TransactionsPage() {
 
   const loadData = useCallback(async () => {
     if (!user?.id) return;
+    setLoading(true);
     setError("");
     try {
       const [txRes, catRes, currRes] = await Promise.all([
@@ -96,6 +98,8 @@ export default function TransactionsPage() {
       setError(
         err.response?.data?.message || "Greška pri učitavanju transakcija.",
       );
+    } finally {
+      setLoading(false);
     }
   }, [user?.id]);
 
@@ -162,40 +166,6 @@ export default function TransactionsPage() {
     }
   };
 
-  const handleExportCsv = () => {
-    const rows = [
-      [
-        "ID",
-        "Tip",
-        "Kategorija",
-        "Opis",
-        "Datum",
-        `Iznos (${displayCurrency})`,
-      ],
-      ...filteredTransactions.map((tx) => [
-        tx.id,
-        tx.transactionType,
-        tx.category,
-        `"${(tx.description || "").replace(/"/g, '""')}"`,
-        formatTxDate(tx),
-        convertAmount(
-          tx.amount,
-          tx.currencyId,
-          displayCurrency,
-          rateMap,
-        ).toFixed(2),
-      ]),
-    ];
-    const csv = rows.map((r) => r.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `walleto-transakcije-${displayCurrency.toLowerCase()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <Stack
       spacing={2.25}
@@ -223,32 +193,22 @@ export default function TransactionsPage() {
             {filteredTransactions.length} stavki • {displayCurrency}
           </Typography>
         </Box>
-        <Stack direction="row" spacing={1}>
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<DownloadIcon />}
-            onClick={handleExportCsv}
-          >
-            CSV
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            startIcon={<AddIcon />}
-            onClick={() => {
-              setEditingTx(null);
-              setModalOpen(true);
-            }}
-          >
-            Nova transakcija
-          </Button>
-        </Stack>
+        <Button
+          variant="contained"
+          size="small"
+          startIcon={<AddIcon />}
+          onClick={() => {
+            setEditingTx(null);
+            setModalOpen(true);
+          }}
+        >
+          Nova transakcija
+        </Button>
       </Box>
 
       {error && <Alert severity="error">{error}</Alert>}
 
-      <Card sx={{ borderRadius: 3 }}>
+      <Card sx={{ borderRadius: 1 }}>
         <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
           <Grid container spacing={1.5}>
             <Grid item xs={12} sm={4}>
@@ -295,170 +255,23 @@ export default function TransactionsPage() {
         </CardContent>
       </Card>
 
-      <Stack spacing={1.25} sx={{ display: { xs: "flex", md: "none" } }}>
-        {filteredTransactions.length === 0 ? (
-          <Card sx={{ borderRadius: 3 }}>
-            <CardContent sx={{ py: 4, textAlign: "center" }}>
-              <Typography variant="body2" color="text.secondary">
-                Nema transakcija za izabrane filtere.
-              </Typography>
-            </CardContent>
-          </Card>
-        ) : (
-          filteredTransactions.map((tx) => {
-            const isIncome = tx.transactionType === "income";
-            const accent = isIncome ? "#059669" : "#dc2626";
-            const converted = convertAmount(
-              tx.amount,
-              tx.currencyId,
-              displayCurrency,
-              rateMap,
-            );
-            return (
-              <Card
-                key={`${tx.transactionType}-${tx.id}`}
-                sx={{
-                  borderRadius: 3,
-                  border: "1px solid",
-                  borderColor: "divider",
-                }}
-              >
-                <CardContent sx={{ p: 1.75, "&:last-child": { pb: 1.75 } }}>
-                  <Box
-                    sx={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      justifyContent: "space-between",
-                      gap: 1.25,
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 1.25,
-                        minWidth: 0,
-                        flex: 1,
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: 2.25,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                          bgcolor: alpha(accent, 0.14),
-                          color: accent,
-                        }}
-                      >
-                        {isIncome ? (
-                          <ArrowUpwardIcon fontSize="small" />
-                        ) : (
-                          <ArrowDownwardIcon fontSize="small" />
-                        )}
-                      </Box>
-                      <Box sx={{ minWidth: 0, flex: 1 }}>
-                        <Typography variant="subtitle2" fontWeight={700} noWrap>
-                          {tx.category}
-                        </Typography>
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          noWrap
-                          sx={{ fontSize: "0.78rem" }}
-                        >
-                          {tx.description || "Bez opisa"}
-                        </Typography>
-                      </Box>
-                    </Box>
-
-                    <Box sx={{ textAlign: "right", flexShrink: 0 }}>
-                      <Typography
-                        variant="subtitle2"
-                        fontWeight={700}
-                        sx={{ color: accent, whiteSpace: "nowrap" }}
-                      >
-                        {isIncome ? "+" : "-"}
-                        {formatMoney(converted, displayCurrency)}
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        sx={{ display: "block" }}
-                      >
-                        {formatTxDate(tx)}
-                      </Typography>
-                    </Box>
-                  </Box>
-
-                  <Box
-                    sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      mt: 1.25,
-                      pt: 1,
-                      borderTop: "1px solid",
-                      borderColor: alpha(theme.palette.divider, 0.6),
-                    }}
-                  >
-                    <Chip
-                      size="small"
-                      color={isIncome ? "success" : "error"}
-                      variant="outlined"
-                      label={isIncome ? "Prihod" : "Rashod"}
-                      sx={{ height: 22, fontWeight: 600 }}
-                    />
-                    <Stack direction="row" spacing={0.5}>
-                      <IconButton
-                        size="small"
-                        onClick={() => {
-                          setEditingTx(tx);
-                          setModalOpen(true);
-                        }}
-                      >
-                        <EditIcon fontSize="small" />
-                      </IconButton>
-                      <IconButton
-                        size="small"
-                        color="error"
-                        onClick={() => setDeletingTx(tx)}
-                      >
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </Stack>
-                  </Box>
+      {loading ? (
+        <LoadingScreen fullScreen={false} message="Učitavanje transakcija..." />
+      ) : (
+        <>
+          <Stack spacing={1.25} sx={{ display: { xs: "flex", md: "none" } }}>
+            {filteredTransactions.length === 0 ? (
+              <Card sx={{ borderRadius: 3 }}>
+                <CardContent sx={{ py: 4, textAlign: "center" }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Nema transakcija za izabrane filtere.
+                  </Typography>
                 </CardContent>
               </Card>
-            );
-          })
-        )}
-      </Stack>
-
-      <Card
-        sx={{
-          display: { xs: "none", md: "block" },
-          borderRadius: 3,
-        }}
-      >
-        <TableContainer>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>Tip</TableCell>
-                <TableCell>Kategorija</TableCell>
-                <TableCell>Opis</TableCell>
-                <TableCell>Datum</TableCell>
-                <TableCell align="right">Iznos ({displayCurrency})</TableCell>
-                <TableCell align="right">Akcije</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {filteredTransactions.map((tx) => {
+            ) : (
+              filteredTransactions.map((tx) => {
                 const isIncome = tx.transactionType === "income";
+                const accent = isIncome ? "#059669" : "#dc2626";
                 const converted = convertAmount(
                   tx.amount,
                   tx.currencyId,
@@ -466,45 +279,204 @@ export default function TransactionsPage() {
                   rateMap,
                 );
                 return (
-                  <TableRow key={`${tx.transactionType}-${tx.id}`}>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        color={isIncome ? "success" : "error"}
-                        label={isIncome ? "Prihod" : "Rashod"}
-                      />
-                    </TableCell>
-                    <TableCell>{tx.category}</TableCell>
-                    <TableCell>{tx.description || "-"}</TableCell>
-                    <TableCell>{formatTxDate(tx)}</TableCell>
-                    <TableCell align="right">
-                      {formatMoney(converted, displayCurrency)}
-                    </TableCell>
-                    <TableCell align="right">
-                      <IconButton
-                        size="small"
-                        onClick={() => {
-                          setEditingTx(tx);
-                          setModalOpen(true);
+                  <Card
+                    key={`${tx.transactionType}-${tx.id}`}
+                    sx={{
+                      borderRadius: 1,
+                      border: "1px solid",
+                      borderColor: "divider",
+                    }}
+                  >
+                    <CardContent sx={{ p: 1.75, "&:last-child": { pb: 1.75 } }}>
+                      <Box
+                        sx={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          justifyContent: "space-between",
+                          gap: 1.25,
                         }}
                       >
-                        <EditIcon fontSize="small" />
-                      </IconButton>
-                      <IconButton
-                        size="small"
-                        color="error"
-                        onClick={() => setDeletingTx(tx)}
+                        <Box
+                          sx={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 1.25,
+                            minWidth: 0,
+                            flex: 1,
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              width: 40,
+                              height: 40,
+                              borderRadius: 2.25,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                              bgcolor: alpha(accent, 0.14),
+                              color: accent,
+                            }}
+                          >
+                            {isIncome ? (
+                              <ArrowUpwardIcon fontSize="small" />
+                            ) : (
+                              <ArrowDownwardIcon fontSize="small" />
+                            )}
+                          </Box>
+                          <Box sx={{ minWidth: 0, flex: 1 }}>
+                            <Typography
+                              variant="subtitle2"
+                              fontWeight={700}
+                              noWrap
+                            >
+                              {tx.category}
+                            </Typography>
+                            <Typography
+                              variant="body2"
+                              color="text.secondary"
+                              noWrap
+                              sx={{ fontSize: "0.78rem" }}
+                            >
+                              {tx.description || "Bez opisa"}
+                            </Typography>
+                          </Box>
+                        </Box>
+
+                        <Box sx={{ textAlign: "right", flexShrink: 0 }}>
+                          <Typography
+                            variant="subtitle2"
+                            fontWeight={700}
+                            sx={{ color: accent, whiteSpace: "nowrap" }}
+                          >
+                            {isIncome ? "+" : "-"}
+                            {formatMoney(converted, displayCurrency)}
+                          </Typography>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ display: "block" }}
+                          >
+                            {formatTxDate(tx)}
+                          </Typography>
+                        </Box>
+                      </Box>
+
+                      <Box
+                        sx={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          mt: 1.25,
+                          pt: 1,
+                          borderTop: "1px solid",
+                          borderColor: alpha(theme.palette.divider, 0.6),
+                        }}
                       >
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </TableCell>
-                  </TableRow>
+                        <Chip
+                          size="small"
+                          color={isIncome ? "success" : "error"}
+                          variant="outlined"
+                          label={isIncome ? "Prihod" : "Rashod"}
+                          sx={{ height: 22, fontWeight: 600 }}
+                        />
+                        <Stack direction="row" spacing={0.5}>
+                          <IconButton
+                            size="small"
+                            onClick={() => {
+                              setEditingTx(tx);
+                              setModalOpen(true);
+                            }}
+                          >
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                          <IconButton
+                            size="small"
+                            color="error"
+                            onClick={() => setDeletingTx(tx)}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Stack>
+                      </Box>
+                    </CardContent>
+                  </Card>
                 );
-              })}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Card>
+              })
+            )}
+          </Stack>
+
+          <Card
+            sx={{
+              display: { xs: "none", md: "block" },
+              borderRadius: 3,
+            }}
+          >
+            <TableContainer>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Tip</TableCell>
+                    <TableCell>Kategorija</TableCell>
+                    <TableCell>Opis</TableCell>
+                    <TableCell>Datum</TableCell>
+                    <TableCell align="right">
+                      Iznos ({displayCurrency})
+                    </TableCell>
+                    <TableCell align="right">Akcije</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {filteredTransactions.map((tx) => {
+                    const isIncome = tx.transactionType === "income";
+                    const converted = convertAmount(
+                      tx.amount,
+                      tx.currencyId,
+                      displayCurrency,
+                      rateMap,
+                    );
+                    return (
+                      <TableRow key={`${tx.transactionType}-${tx.id}`}>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            color={isIncome ? "success" : "error"}
+                            label={isIncome ? "Prihod" : "Rashod"}
+                          />
+                        </TableCell>
+                        <TableCell>{tx.category}</TableCell>
+                        <TableCell>{tx.description || "-"}</TableCell>
+                        <TableCell>{formatTxDate(tx)}</TableCell>
+                        <TableCell align="right">
+                          {formatMoney(converted, displayCurrency)}
+                        </TableCell>
+                        <TableCell align="right">
+                          <IconButton
+                            size="small"
+                            onClick={() => {
+                              setEditingTx(tx);
+                              setModalOpen(true);
+                            }}
+                          >
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                          <IconButton
+                            size="small"
+                            color="error"
+                            onClick={() => setDeletingTx(tx)}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Card>
+        </>
+      )}
 
       <TransactionModal
         open={modalOpen}

@@ -42,6 +42,7 @@ import {
   editCategory,
   deleteCategory,
 } from "../api/categoryApi";
+import LoadingScreen from "../components/LoadingScreen";
 
 const ICON_OPTIONS = [
   { key: "Restaurant", label: "Hrana", Icon: RestaurantIcon },
@@ -94,6 +95,7 @@ const getCategoryIconComponent = (iconName, categoryName) => {
 export default function CategoriesPage() {
   const [activeTab, setActiveTab] = useState("expense");
   const [categories, setCategories] = useState({ income: [], expense: [] });
+  const [loading, setLoading] = useState(true);
   const [newName, setNewName] = useState("");
   const [newIconName, setNewIconName] = useState("Category");
   const [error, setError] = useState("");
@@ -102,6 +104,7 @@ export default function CategoriesPage() {
   const [editIconName, setEditIconName] = useState("Category");
 
   const loadCategories = useCallback(async () => {
+    setLoading(true);
     setError("");
     try {
       const data = await getAllCategories();
@@ -113,6 +116,8 @@ export default function CategoriesPage() {
       setError(
         err.response?.data?.message || "Greška pri učitavanju kategorija.",
       );
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -219,59 +224,63 @@ export default function CategoriesPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <List disablePadding>
-          {list.map((cat) => {
-            const IconComponent = getCategoryIconComponent(
-              cat.iconName,
-              cat.name,
-            );
-            return (
-              <ListItem
-                key={cat.id}
-                divider
-                secondaryAction={
-                  <>
-                    <IconButton
-                      onClick={() => {
-                        setEditingCat(cat);
-                        setEditName(cat.name);
-                        setEditIconName(cat.iconName || "Category");
+      {loading ? (
+        <LoadingScreen fullScreen={false} message="Učitavanje kategorija..." />
+      ) : (
+        <Card>
+          <List disablePadding>
+            {list.map((cat) => {
+              const IconComponent = getCategoryIconComponent(
+                cat.iconName,
+                cat.name,
+              );
+              return (
+                <ListItem
+                  key={cat.id}
+                  divider
+                  secondaryAction={
+                    <>
+                      <IconButton
+                        onClick={() => {
+                          setEditingCat(cat);
+                          setEditName(cat.name);
+                          setEditIconName(cat.iconName || "Category");
+                        }}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                      <IconButton
+                        color="error"
+                        onClick={() => handleDelete(cat.id)}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </>
+                  }
+                >
+                  <ListItemAvatar>
+                    <Avatar
+                      sx={{
+                        bgcolor:
+                          activeTab === "income"
+                            ? "success.light"
+                            : "primary.light",
+                        color:
+                          activeTab === "income"
+                            ? "success.contrastText"
+                            : "primary.contrastText",
                       }}
                     >
-                      <EditIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton
-                      color="error"
-                      onClick={() => handleDelete(cat.id)}
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </>
-                }
-              >
-                <ListItemAvatar>
-                  <Avatar
-                    sx={{
-                      bgcolor:
-                        activeTab === "income"
-                          ? "success.light"
-                          : "primary.light",
-                      color:
-                        activeTab === "income"
-                          ? "success.contrastText"
-                          : "primary.contrastText",
-                    }}
-                  >
-                    <IconComponent fontSize="small" />
-                  </Avatar>
-                </ListItemAvatar>
-                <ListItemText primary={cat.name} />
-              </ListItem>
-            );
-          })}
-        </List>
-      </Card>
+                      <IconComponent fontSize="small" />
+                    </Avatar>
+                  </ListItemAvatar>
+                  <ListItemText primary={cat.name} />
+                </ListItem>
+              );
+            })}
+          </List>
+        </Card>
+      )}
 
       <Dialog
         open={Boolean(editingCat)}

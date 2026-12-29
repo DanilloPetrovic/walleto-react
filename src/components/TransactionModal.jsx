@@ -233,7 +233,7 @@ export default function TransactionModal({
           <Stack spacing={2} sx={{ pt: 1 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
 
-            <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+            <Box sx={{ display: "flex", justifyContent: "center" }}>
               <Button
                 variant="outlined"
                 size="small"
