@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Dialog,
   DialogTitle,
@@ -9,9 +9,12 @@ import {
   MenuItem,
   Stack,
   Alert,
+  Box,
 } from "@mui/material";
+import QrCodeScannerIcon from "@mui/icons-material/QrCodeScanner";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
+import LiveQrScannerDialog from "./LiveQrScannerDialog";
 
 function toInputDate(value) {
   if (!value) {
@@ -35,6 +38,48 @@ function toInputDate(value) {
   return `${y}-${m}-${d}`;
 }
 
+function parseQrPayload(rawText) {
+  if (!rawText || typeof rawText !== "string") return null;
+  const trimmed = rawText.trim();
+
+  if (trimmed.includes("||") || trimmed.includes("AMT:")) {
+    const amtMatch = trimmed.match(/AMT:([0-9.,]+)/i);
+    const amount = amtMatch ? amtMatch[1].replace(",", ".") : "";
+    const parts = trimmed.split("||");
+    const datePart = parts.find((p) =>
+      /^\d{2}\.\d{2}\.\d{4}$|^\d{4}-\d{2}-\d{2}/.test(p.trim()),
+    );
+    return {
+      amount,
+      date: datePart ? toInputDate(datePart.trim()) : "",
+      description: parts[0] ? parts[0].trim() : trimmed,
+    };
+  }
+
+  try {
+    const url = new URL(trimmed);
+    const amount =
+      url.searchParams.get("amount") ||
+      url.searchParams.get("total") ||
+      url.searchParams.get("amt") ||
+      "";
+    const date =
+      url.searchParams.get("date") || url.searchParams.get("sdcDateTime") || "";
+    return {
+      amount: amount.replace(",", "."),
+      date: date ? toInputDate(date) : "",
+      description: url.hostname || trimmed,
+    };
+  } catch {
+    const numMatch = trimmed.match(/(\d+[.,]\d{1,2})/);
+    return {
+      amount: numMatch ? numMatch[1].replace(",", ".") : "",
+      date: "",
+      description: trimmed.slice(0, 80),
+    };
+  }
+}
+
 export default function TransactionModal({
   open,
   onClose,
@@ -54,6 +99,7 @@ export default function TransactionModal({
   const [date, setDate] = useState(() => toInputDate(null));
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -124,6 +170,20 @@ export default function TransactionModal({
     setCategoryId(list[0]?.id || "");
   };
 
+  const handleQrDetected = useCallback((rawText) => {
+    const parsed = parseQrPayload(rawText);
+    if (!parsed) return;
+    if (parsed.amount && Number(parsed.amount) > 0) {
+      setAmount(String(parsed.amount));
+    }
+    if (parsed.date) {
+      setDate(parsed.date);
+    }
+    if (parsed.description) {
+      setDescription(parsed.description);
+    }
+  }, []);
+
   const handleSave = async () => {
     setFormError("");
     if (!user?.id) {
@@ -164,80 +224,103 @@ export default function TransactionModal({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>
-        {initialData ? "Izmeni transakciju" : "Nova transakcija"}
-      </DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ pt: 1 }}>
-          {formError && <Alert severity="error">{formError}</Alert>}
+    <>
+      <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+        <DialogTitle>
+          {initialData ? "Izmeni transakciju" : "Nova transakcija"}
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            {formError && <Alert severity="error">{formError}</Alert>}
 
-          <TextField
-            select
-            label="Tip"
-            value={transactionType}
-            onChange={(e) => handleTypeChange(e.target.value)}
+            <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<QrCodeScannerIcon />}
+                onClick={() => setScannerOpen(true)}
+              >
+                Skeniraj QR kamerom
+              </Button>
+            </Box>
+
+            <TextField
+              select
+              label="Tip"
+              value={transactionType}
+              onChange={(e) => handleTypeChange(e.target.value)}
+            >
+              <MenuItem value="expense">Rashod</MenuItem>
+              <MenuItem value="income">Prihod</MenuItem>
+            </TextField>
+
+            <TextField
+              type="number"
+              label="Iznos"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+
+            <TextField
+              select
+              label="Valuta"
+              value={currencyId}
+              onChange={(e) => setCurrencyId(e.target.value)}
+            >
+              {(currencies || []).map((c) => (
+                <MenuItem key={c.id} value={c.id}>
+                  {c.code}
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <TextField
+              select
+              label="Kategorija"
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+            >
+              {activeCategories.map((cat) => (
+                <MenuItem key={cat.id} value={cat.id}>
+                  {cat.name}
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <TextField
+              type="date"
+              label="Datum"
+              InputLabelProps={{ shrink: true }}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+
+            <TextField
+              label="Opis"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose} disabled={submitting}>
+            Otkaži
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleSave}
+            disabled={submitting}
           >
-            <MenuItem value="expense">Rashod</MenuItem>
-            <MenuItem value="income">Prihod</MenuItem>
-          </TextField>
+            Sačuvaj
+          </Button>
+        </DialogActions>
+      </Dialog>
 
-          <TextField
-            type="number"
-            label="Iznos"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-          />
-
-          <TextField
-            select
-            label="Valuta"
-            value={currencyId}
-            onChange={(e) => setCurrencyId(e.target.value)}
-          >
-            {(currencies || []).map((c) => (
-              <MenuItem key={c.id} value={c.id}>
-                {c.code}
-              </MenuItem>
-            ))}
-          </TextField>
-
-          <TextField
-            select
-            label="Kategorija"
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-          >
-            {activeCategories.map((cat) => (
-              <MenuItem key={cat.id} value={cat.id}>
-                {cat.name}
-              </MenuItem>
-            ))}
-          </TextField>
-
-          <TextField
-            type="date"
-            label="Datum"
-            InputLabelProps={{ shrink: true }}
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-
-          <TextField
-            label="Opis"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} disabled={submitting}>
-          Otkaži
-        </Button>
-        <Button variant="contained" onClick={handleSave} disabled={submitting}>
-          Sačuvaj
-        </Button>
-      </DialogActions>
-    </Dialog>
+      <LiveQrScannerDialog
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={handleQrDetected}
+      />
+    </>
   );
 }
