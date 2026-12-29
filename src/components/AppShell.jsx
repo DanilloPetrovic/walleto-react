@@ -190,6 +190,7 @@ export default function AppShell({ children }) {
         display: "flex",
         minHeight: "100vh",
         bgcolor: "background.default",
+        overflowX: "hidden",
       }}
     >
       {!isMobile && (
@@ -310,13 +311,14 @@ export default function AppShell({ children }) {
             sx={{
               position: "fixed",
               bottom: 10,
-              left: 12,
-              right: 12,
+              left: 8,
+              right: 8,
+              maxWidth: "calc(100vw - 16px)",
               zIndex: 1200,
-              borderRadius: 4,
+              borderRadius: 3,
               border: "1px solid",
               borderColor: "divider",
-              bgcolor: alpha(theme.palette.background.paper, 0.9),
+              bgcolor: alpha(theme.palette.background.paper, 0.94),
               backdropFilter: "blur(14px)",
               overflow: "hidden",
             }}
@@ -325,14 +327,40 @@ export default function AppShell({ children }) {
               showLabels
               value={activeNav}
               onChange={(_, newValue) => navigate(newValue)}
-              sx={{ bgcolor: "transparent" }}
+              sx={{
+                bgcolor: "transparent",
+                width: "100%",
+                minWidth: 0,
+                height: 62,
+                "& .MuiBottomNavigationAction-root": {
+                  minWidth: 0,
+                  flex: 1,
+                  px: 0.25,
+                  py: 0.75,
+                  color: "text.secondary",
+                  "&.Mui-selected": {
+                    color: "primary.main",
+                  },
+                },
+                "& .MuiBottomNavigationAction-label": {
+                  fontSize: "0.63rem",
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  "&.Mui-selected": {
+                    fontSize: "0.65rem",
+                    fontWeight: 700,
+                  },
+                },
+              }}
             >
               {NAV_ITEMS.map((item) => (
                 <BottomNavigationAction
                   key={item.path}
                   label={item.label}
                   value={item.path}
-                  icon={item.icon}
+                  icon={React.cloneElement(item.icon, { fontSize: "small" })}
                 />
               ))}
             </BottomNavigation>

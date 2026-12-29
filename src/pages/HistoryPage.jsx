@@ -4,8 +4,6 @@ import {
   Card,
   CardContent,
   Typography,
-  Tabs,
-  Tab,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -35,6 +33,13 @@ import {
   formatMoney,
 } from "../utils/currency";
 import LoadingScreen from "../components/LoadingScreen";
+
+const PERIOD_MODES = [
+  { value: "month", label: "Mesec" },
+  { value: "week", label: "Nedelja" },
+  { value: "day", label: "Dan" },
+  { value: "range", label: "Raspon" },
+];
 
 function toIsoDate(d) {
   const year = d.getFullYear();
@@ -289,7 +294,7 @@ export default function HistoryPage() {
   return (
     <AppShell>
       <Stack
-        spacing={2.25}
+        spacing={1.75}
         sx={{
           width: "100%",
           maxWidth: "100%",
@@ -307,29 +312,67 @@ export default function HistoryPage() {
           </Typography>
         </Box>
 
-        <Card sx={{ borderRadius: 3 }}>
-          <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
-            <Stack spacing={2}>
-              <Tabs
-                value={mode}
-                onChange={(_, val) => setMode(val)}
-                variant="scrollable"
-                scrollButtons="auto"
+        <Card
+          sx={{
+            borderRadius: 2.5,
+            border: "1px solid",
+            borderColor: "divider",
+          }}
+        >
+          <CardContent sx={{ p: { xs: 1.25, sm: 2.25 } }}>
+            <Stack spacing={1.5}>
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "repeat(4, minmax(0, 1fr))",
+                    sm: "repeat(4, auto)",
+                  },
+                  gap: 0.75,
+                  p: 0.5,
+                  borderRadius: 2,
+                  bgcolor: alpha(theme.palette.text.primary, 0.05),
+                  width: { xs: "100%", sm: "fit-content" },
+                }}
               >
-                <Tab value="month" label="Mesec" />
-                <Tab value="week" label="Nedelja" />
-                <Tab value="day" label="Dan" />
-                <Tab value="range" label="Raspon od–do" />
-              </Tabs>
+                {PERIOD_MODES.map((m) => {
+                  const active = mode === m.value;
+                  return (
+                    <Box
+                      key={m.value}
+                      component="button"
+                      type="button"
+                      onClick={() => setMode(m.value)}
+                      sx={{
+                        border: "1px solid",
+                        borderColor: active ? "primary.main" : "transparent",
+                        borderRadius: 1.5,
+                        px: { xs: 0.75, sm: 2 },
+                        py: 0.85,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        fontSize: { xs: "0.78rem", sm: "0.875rem" },
+                        fontWeight: active ? 700 : 500,
+                        color: active ? "primary.contrastText" : "text.primary",
+                        bgcolor: active ? "primary.main" : "transparent",
+                        whiteSpace: "nowrap",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      {m.label}
+                    </Box>
+                  );
+                })}
+              </Box>
 
-              <Grid container spacing={1.5} alignItems="center">
+              <Grid container spacing={1.25} alignItems="center">
                 {mode === "month" && (
                   <Grid item xs={12} sm={6} md={4}>
                     <TextField
                       fullWidth
                       size="small"
                       type="month"
-                      label="Izaberi mesec"
+                      label="Mesec"
                       InputLabelProps={{ shrink: true }}
                       value={selectedMonth}
                       onChange={(e) => setSelectedMonth(e.target.value)}
@@ -343,7 +386,7 @@ export default function HistoryPage() {
                       fullWidth
                       size="small"
                       type="date"
-                      label="Datum u nedelji (Pon–Ned)"
+                      label="Nedelja (Pon–Ned)"
                       InputLabelProps={{ shrink: true }}
                       value={selectedWeekDate}
                       onChange={(e) => setSelectedWeekDate(e.target.value)}
@@ -357,7 +400,7 @@ export default function HistoryPage() {
                       fullWidth
                       size="small"
                       type="date"
-                      label="Izaberi dan"
+                      label="Dan"
                       InputLabelProps={{ shrink: true }}
                       value={selectedDay}
                       onChange={(e) => setSelectedDay(e.target.value)}
@@ -393,70 +436,136 @@ export default function HistoryPage() {
                 )}
 
                 <Grid item xs={12} sm={6} md={mode === "range" ? 6 : 8}>
-                  <Stack
-                    direction="row"
-                    justifyContent={{ xs: "flex-start", md: "flex-end" }}
+                  <ToggleButtonGroup
+                    fullWidth
+                    exclusive
+                    size="small"
+                    value={typeFilter}
+                    onChange={(_, val) => val && setTypeFilter(val)}
+                    sx={{
+                      maxWidth: { md: 320 },
+                      ml: { md: "auto" },
+                      "& .MuiToggleButton-root": {
+                        borderRadius: "8px !important",
+                        textTransform: "none",
+                        fontWeight: 600,
+                        py: 0.65,
+                      },
+                    }}
                   >
-                    <ToggleButtonGroup
-                      exclusive
-                      size="small"
-                      value={typeFilter}
-                      onChange={(_, val) => val && setTypeFilter(val)}
-                    >
-                      <ToggleButton value="all">Sve</ToggleButton>
-                      <ToggleButton value="income">Prihodi</ToggleButton>
-                      <ToggleButton value="expense">Rashodi</ToggleButton>
-                    </ToggleButtonGroup>
-                  </Stack>
+                    <ToggleButton value="all">Sve</ToggleButton>
+                    <ToggleButton value="income">Prihodi</ToggleButton>
+                    <ToggleButton value="expense">Rashodi</ToggleButton>
+                  </ToggleButtonGroup>
                 </Grid>
               </Grid>
             </Stack>
           </CardContent>
         </Card>
 
-        <Grid container spacing={1.5}>
-          <Grid item xs={12} sm={4}>
-            <Card sx={{ borderRadius: 3 }}>
-              <CardContent sx={{ p: { xs: 1.5, sm: 2.25 } }}>
-                <Typography variant="caption" color="text.secondary">
-                  Prihodi u periodu
+        <Grid container spacing={1.25}>
+          <Grid item xs={4}>
+            <Card
+              sx={{
+                borderRadius: 1,
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            >
+              <CardContent
+                sx={{
+                  p: { xs: 1.25, sm: 2 },
+                  "&:last-child": { pb: { xs: 1.25, sm: 2 } },
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  noWrap
+                  display="block"
+                >
+                  Prihodi
                 </Typography>
                 <Typography
-                  variant="h6"
+                  variant="subtitle1"
                   fontWeight={700}
-                  sx={{ color: "#059669" }}
+                  sx={{
+                    color: "#059669",
+                    fontSize: { xs: "0.86rem", sm: "1.1rem" },
+                  }}
+                  noWrap
                 >
                   +{formatMoney(incomeTotal, displayCurrency)}
                 </Typography>
               </CardContent>
             </Card>
           </Grid>
-          <Grid item xs={12} sm={4}>
-            <Card sx={{ borderRadius: 3 }}>
-              <CardContent sx={{ p: { xs: 1.5, sm: 2.25 } }}>
-                <Typography variant="caption" color="text.secondary">
-                  Rashodi u periodu
+          <Grid item xs={4}>
+            <Card
+              sx={{
+                borderRadius: 1,
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            >
+              <CardContent
+                sx={{
+                  p: { xs: 1.25, sm: 2 },
+                  "&:last-child": { pb: { xs: 1.25, sm: 2 } },
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  noWrap
+                  display="block"
+                >
+                  Rashodi
                 </Typography>
                 <Typography
-                  variant="h6"
+                  variant="subtitle1"
                   fontWeight={700}
-                  sx={{ color: "#dc2626" }}
+                  sx={{
+                    color: "#dc2626",
+                    fontSize: { xs: "0.86rem", sm: "1.1rem" },
+                  }}
+                  noWrap
                 >
                   -{formatMoney(expenseTotal, displayCurrency)}
                 </Typography>
               </CardContent>
             </Card>
           </Grid>
-          <Grid item xs={12} sm={4}>
-            <Card sx={{ borderRadius: 3 }}>
-              <CardContent sx={{ p: { xs: 1.5, sm: 2.25 } }}>
-                <Typography variant="caption" color="text.secondary">
-                  Neto razlika
+          <Grid item xs={4}>
+            <Card
+              sx={{
+                borderRadius: 1,
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            >
+              <CardContent
+                sx={{
+                  p: { xs: 1.25, sm: 2 },
+                  "&:last-child": { pb: { xs: 1.25, sm: 2 } },
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  noWrap
+                  display="block"
+                >
+                  Neto
                 </Typography>
                 <Typography
-                  variant="h6"
+                  variant="subtitle1"
                   fontWeight={700}
-                  sx={{ color: netTotal >= 0 ? "#059669" : "#dc2626" }}
+                  sx={{
+                    color: netTotal >= 0 ? "#059669" : "#dc2626",
+                    fontSize: { xs: "0.86rem", sm: "1.1rem" },
+                  }}
+                  noWrap
                 >
                   {netTotal >= 0 ? "+" : ""}
                   {formatMoney(netTotal, displayCurrency)}
@@ -471,7 +580,7 @@ export default function HistoryPage() {
         {loading ? (
           <LoadingScreen fullScreen={false} message="Učitavanje istorije..." />
         ) : filteredTransactions.length === 0 ? (
-          <Card sx={{ borderRadius: 3 }}>
+          <Card sx={{ borderRadius: 2.5 }}>
             <CardContent sx={{ py: 4, textAlign: "center" }}>
               <Typography variant="body2" color="text.secondary">
                 Nema transakcija za izabrani period i filter.
@@ -480,7 +589,7 @@ export default function HistoryPage() {
           </Card>
         ) : (
           <>
-            <Stack spacing={1.25} sx={{ display: { xs: "flex", md: "none" } }}>
+            <Stack spacing={1} sx={{ display: { xs: "flex", md: "none" } }}>
               {filteredTransactions.map((tx, idx) => {
                 const isIncome = tx.transactionType === "income";
                 const accent = isIncome ? "#059669" : "#dc2626";
@@ -501,12 +610,12 @@ export default function HistoryPage() {
                   <Card
                     key={`${tx.transactionType}-${tx.id ?? idx}`}
                     sx={{
-                      borderRadius: 3,
+                      borderRadius: 2.5,
                       border: "1px solid",
                       borderColor: "divider",
                     }}
                   >
-                    <CardContent sx={{ p: 1.75, "&:last-child": { pb: 1.75 } }}>
+                    <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
                       <Box
                         sx={{
                           display: "flex",
@@ -519,16 +628,16 @@ export default function HistoryPage() {
                           sx={{
                             display: "flex",
                             alignItems: "center",
-                            gap: 1.25,
+                            gap: 1.15,
                             minWidth: 0,
                             flex: 1,
                           }}
                         >
                           <Box
                             sx={{
-                              width: 40,
-                              height: 40,
-                              borderRadius: 2.25,
+                              width: 36,
+                              height: 36,
+                              borderRadius: 2,
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
@@ -595,8 +704,8 @@ export default function HistoryPage() {
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
-                          mt: 1.25,
-                          pt: 1,
+                          mt: 1,
+                          pt: 0.85,
                           borderTop: "1px solid",
                           borderColor: alpha(theme.palette.divider, 0.6),
                         }}
@@ -606,7 +715,11 @@ export default function HistoryPage() {
                           color={isIncome ? "success" : "error"}
                           variant="outlined"
                           label={isIncome ? "Prihod" : "Rashod"}
-                          sx={{ height: 22, fontWeight: 600 }}
+                          sx={{
+                            height: 21,
+                            borderRadius: 1.5,
+                            fontWeight: 600,
+                          }}
                         />
                         <Typography variant="caption" color="text.secondary">
                           {origCode}
@@ -621,7 +734,7 @@ export default function HistoryPage() {
             <Card
               sx={{
                 display: { xs: "none", md: "block" },
-                borderRadius: 3,
+                borderRadius: 2.5,
               }}
             >
               <TableContainer>
