@@ -580,7 +580,7 @@ export default function HistoryPage() {
         {loading ? (
           <LoadingScreen fullScreen={false} message="Učitavanje istorije..." />
         ) : filteredTransactions.length === 0 ? (
-          <Card sx={{ borderRadius: 2.5 }}>
+          <Card sx={{ borderRadius: 1 }}>
             <CardContent sx={{ py: 4, textAlign: "center" }}>
               <Typography variant="body2" color="text.secondary">
                 Nema transakcija za izabrani period i filter.
@@ -610,7 +610,7 @@ export default function HistoryPage() {
                   <Card
                     key={`${tx.transactionType}-${tx.id ?? idx}`}
                     sx={{
-                      borderRadius: 2.5,
+                      borderRadius: 1,
                       border: "1px solid",
                       borderColor: "divider",
                     }}

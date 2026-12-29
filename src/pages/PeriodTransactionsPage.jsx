@@ -21,6 +21,7 @@ import {
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import AppShell from "../components/AppShell";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
 import {
@@ -54,6 +55,17 @@ function formatTxDate(tx) {
     return candidate.trim();
   }
 
+  if (typeof candidate === "string") {
+    const isoMatch = candidate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoMatch) {
+      return new Date(
+        Number(isoMatch[1]),
+        Number(isoMatch[2]) - 1,
+        Number(isoMatch[3]),
+      ).toLocaleDateString("sr-RS");
+    }
+  }
+
   const parsed = new Date(candidate);
   if (Number.isNaN(parsed.getTime())) {
     return String(candidate).slice(0, 10) || "Bez datuma";
@@ -67,6 +79,15 @@ function getTxTime(tx) {
   if (!candidate) return 0;
   const time = new Date(candidate).getTime();
   return Number.isNaN(time) ? 0 : time;
+}
+
+function getCurrencyCode(tx, currencies) {
+  if (tx?.currency?.code) return String(tx.currency.code).toUpperCase();
+  if (tx?.currencyCode) return String(tx.currencyCode).toUpperCase();
+  const match = (currencies || []).find(
+    (c) => Number(c.id) === Number(tx?.currencyId),
+  );
+  return match?.code ? String(match.code).toUpperCase() : "RSD";
 }
 
 export default function PeriodTransactionsPage() {
@@ -115,7 +136,7 @@ export default function PeriodTransactionsPage() {
     loadPeriodData();
   }, [loadPeriodData]);
 
-  const rateMap = buildRateMap(currencies);
+  const rateMap = useMemo(() => buildRateMap(currencies), [currencies]);
 
   const items = useMemo(() => {
     const source =
@@ -134,65 +155,80 @@ export default function PeriodTransactionsPage() {
   const accent = isIncome ? "#059669" : "#dc2626";
 
   return (
-    <Box
-      sx={{
-        width: "100%",
-        maxWidth: 960,
-        mx: "auto",
-        px: { xs: 0.5, sm: 1 },
-        pb: { xs: "calc(96px + env(safe-area-inset-bottom))", md: 4 },
-      }}
-    >
-      <Stack spacing={2.5}>
+    <AppShell>
+      <Stack
+        spacing={1.75}
+        sx={{
+          width: "100%",
+          maxWidth: "100%",
+          overflowX: "hidden",
+          pb: { xs: "calc(96px + env(safe-area-inset-bottom))", md: 3 },
+        }}
+      >
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 1.5,
+          }}
+        >
+          <Stack direction="row" spacing={1.25} alignItems="center">
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<ArrowBackIcon />}
+              onClick={() => navigate(-1)}
+              sx={{ borderRadius: 1.5, flexShrink: 0 }}
+            >
+              Nazad
+            </Button>
+            <Box>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Typography variant="h5" fontWeight={700}>
+                  {isIncome ? "Prihodi" : "Rashodi"}
+                </Typography>
+                <Chip
+                  size="small"
+                  label={PERIOD_LABELS[period]}
+                  sx={{ height: 22, borderRadius: 1.5, fontWeight: 600 }}
+                />
+              </Stack>
+              <Typography variant="body2" color="text.secondary">
+                {items.length} {items.length === 1 ? "stavka" : "stavki"} •{" "}
+                {displayCurrency}
+              </Typography>
+            </Box>
+          </Stack>
+        </Box>
+
         <Card
           sx={{
-            borderRadius: 3,
+            borderRadius: 1.5,
             border: "1px solid",
             borderColor: "divider",
-            background: `linear-gradient(135deg, ${alpha(accent, 0.09)}, ${alpha(
+            background: `linear-gradient(135deg, ${alpha(accent, 0.08)}, ${alpha(
               theme.palette.background.paper,
-              0.9,
+              0.92,
             )})`,
           }}
         >
-          <CardContent sx={{ p: { xs: 2, sm: 2.75 } }}>
+          <CardContent
+            sx={{
+              p: { xs: 1.5, sm: 2.25 },
+              "&:last-child": { pb: { xs: 1.5, sm: 2.25 } },
+            }}
+          >
             <Stack
-              direction={{ xs: "column", sm: "row" }}
+              direction="row"
               justifyContent="space-between"
-              alignItems={{ xs: "flex-start", sm: "center" }}
-              spacing={2}
+              alignItems="center"
+              gap={1.5}
             >
-              <Stack direction="row" spacing={1.5} alignItems="center">
-                <Button
-                  variant="outlined"
-                  size="small"
-                  startIcon={<ArrowBackIcon />}
-                  onClick={() => navigate(-1)}
-                  sx={{ borderRadius: 2, flexShrink: 0 }}
-                >
-                  Nazad
-                </Button>
-                <Box>
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <Typography variant="h6" fontWeight={700}>
-                      {isIncome ? "Prihodi" : "Rashodi"}
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={PERIOD_LABELS[period]}
-                      sx={{ fontWeight: 600 }}
-                    />
-                  </Stack>
-                  <Typography variant="body2" color="text.secondary">
-                    {items.length} {items.length === 1 ? "stavka" : "stavki"} u
-                    izabranom periodu
-                  </Typography>
-                </Box>
-              </Stack>
-
-              <Box sx={{ textAlign: { xs: "left", sm: "right" } }}>
+              <Box>
                 <Typography variant="caption" color="text.secondary">
-                  Ukupno ({displayCurrency})
+                  Ukupno u periodu ({PERIOD_LABELS[period]})
                 </Typography>
                 <Typography
                   variant="h6"
@@ -203,6 +239,14 @@ export default function PeriodTransactionsPage() {
                   {formatMoney(totalConverted, displayCurrency)}
                 </Typography>
               </Box>
+
+              <Chip
+                size="small"
+                color={isIncome ? "success" : "error"}
+                variant="outlined"
+                label={isIncome ? "Prihod" : "Rashod"}
+                sx={{ borderRadius: 1.5, fontWeight: 600, marginLeft: "10px" }}
+              />
             </Stack>
           </CardContent>
         </Card>
@@ -215,8 +259,14 @@ export default function PeriodTransactionsPage() {
             message="Učitavanje transakcija za period..."
           />
         ) : items.length === 0 ? (
-          <Card sx={{ borderRadius: 3 }}>
-            <CardContent sx={{ py: 5, textAlign: "center" }}>
+          <Card
+            sx={{
+              borderRadius: 2,
+              border: "1px solid",
+              borderColor: "divider",
+            }}
+          >
+            <CardContent sx={{ py: 4.5, textAlign: "center" }}>
               <Typography variant="body2" color="text.secondary">
                 Nema {isIncome ? "prihoda" : "rashoda"} u izabranom periodu.
               </Typography>
@@ -224,8 +274,9 @@ export default function PeriodTransactionsPage() {
           </Card>
         ) : (
           <>
-            <Stack spacing={1.25} sx={{ display: { xs: "flex", md: "none" } }}>
+            <Stack spacing={1} sx={{ display: { xs: "flex", md: "none" } }}>
               {items.map((tx, idx) => {
+                const origCode = getCurrencyCode(tx, currencies);
                 const converted = convertAmount(
                   tx.amount,
                   tx.currencyId,
@@ -237,38 +288,39 @@ export default function PeriodTransactionsPage() {
                   tx.categoryName ||
                   tx.category ||
                   "Ostalo";
+
                 return (
                   <Card
                     key={`${txType}-${tx.id ?? idx}`}
                     sx={{
-                      borderRadius: 3,
+                      borderRadius: 2,
                       border: "1px solid",
                       borderColor: "divider",
                     }}
                   >
-                    <CardContent sx={{ p: 1.75, "&:last-child": { pb: 1.75 } }}>
+                    <CardContent sx={{ p: 1.5, "&:last-child": { pb: 1.5 } }}>
                       <Box
                         sx={{
                           display: "flex",
-                          alignItems: "center",
+                          alignItems: "flex-start",
                           justifyContent: "space-between",
-                          gap: 1.5,
+                          gap: 1.25,
                         }}
                       >
                         <Box
                           sx={{
                             display: "flex",
                             alignItems: "center",
-                            gap: 1.25,
+                            gap: 1.15,
                             minWidth: 0,
                             flex: 1,
                           }}
                         >
                           <Box
                             sx={{
-                              width: 38,
-                              height: 38,
-                              borderRadius: 2,
+                              width: 36,
+                              height: 36,
+                              borderRadius: 1.5,
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
@@ -311,10 +363,50 @@ export default function PeriodTransactionsPage() {
                             {isIncome ? "+" : "-"}
                             {formatMoney(converted, displayCurrency)}
                           </Typography>
-                          <Typography variant="caption" color="text.secondary">
+                          {origCode !== displayCurrency && (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ display: "block" }}
+                            >
+                              {formatMoney(tx.amount, origCode)}
+                            </Typography>
+                          )}
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ display: "block" }}
+                          >
                             {formatTxDate(tx)}
                           </Typography>
                         </Box>
+                      </Box>
+
+                      <Box
+                        sx={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          mt: 1,
+                          pt: 0.85,
+                          borderTop: "1px solid",
+                          borderColor: alpha(theme.palette.divider, 0.6),
+                        }}
+                      >
+                        <Chip
+                          size="small"
+                          color={isIncome ? "success" : "error"}
+                          variant="outlined"
+                          label={isIncome ? "Prihod" : "Rashod"}
+                          sx={{
+                            height: 21,
+                            borderRadius: 1.5,
+                            fontWeight: 600,
+                          }}
+                        />
+                        <Typography variant="caption" color="text.secondary">
+                          {origCode}
+                        </Typography>
                       </Box>
                     </CardContent>
                   </Card>
@@ -325,7 +417,7 @@ export default function PeriodTransactionsPage() {
             <Card
               sx={{
                 display: { xs: "none", md: "block" },
-                borderRadius: 3,
+                borderRadius: 2,
                 border: "1px solid",
                 borderColor: "divider",
               }}
@@ -338,6 +430,7 @@ export default function PeriodTransactionsPage() {
                       <TableCell>Kategorija</TableCell>
                       <TableCell>Opis</TableCell>
                       <TableCell>Datum</TableCell>
+                      <TableCell align="right">Originalni iznos</TableCell>
                       <TableCell align="right">
                         Iznos ({displayCurrency})
                       </TableCell>
@@ -345,6 +438,7 @@ export default function PeriodTransactionsPage() {
                   </TableHead>
                   <TableBody>
                     {items.map((tx, idx) => {
+                      const origCode = getCurrencyCode(tx, currencies);
                       const converted = convertAmount(
                         tx.amount,
                         tx.currencyId,
@@ -356,6 +450,7 @@ export default function PeriodTransactionsPage() {
                         tx.categoryName ||
                         tx.category ||
                         "Ostalo";
+
                       return (
                         <TableRow key={`${txType}-${tx.id ?? idx}`} hover>
                           <TableCell>
@@ -364,6 +459,7 @@ export default function PeriodTransactionsPage() {
                               color={isIncome ? "success" : "error"}
                               variant="outlined"
                               label={isIncome ? "Prihod" : "Rashod"}
+                              sx={{ borderRadius: 1.5, fontWeight: 600 }}
                             />
                           </TableCell>
                           <TableCell sx={{ fontWeight: 600 }}>
@@ -371,6 +467,10 @@ export default function PeriodTransactionsPage() {
                           </TableCell>
                           <TableCell>{tx.description || "-"}</TableCell>
                           <TableCell>{formatTxDate(tx)}</TableCell>
+                          <TableCell align="right">
+                            {isIncome ? "+" : "-"}
+                            {formatMoney(tx.amount, origCode)}
+                          </TableCell>
                           <TableCell
                             align="right"
                             sx={{ fontWeight: 700, color: accent }}
@@ -388,6 +488,6 @@ export default function PeriodTransactionsPage() {
           </>
         )}
       </Stack>
-    </Box>
+    </AppShell>
   );
 }
