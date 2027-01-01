@@ -135,27 +135,39 @@ export default function TransactionModal({
     setCategoryId(list[0]?.id || "");
   };
 
-  const applyParsedQr = useCallback((parsed) => {
-    if (!parsed) return;
-    if (parsed.amount && Number(parsed.amount) > 0) {
-      setAmount(String(parsed.amount));
-    }
-    if (parsed.date) {
-      setDate(parsed.date);
-    }
-    if (parsed.description) {
-      setDescription(parsed.description);
-    }
-    if (parsed.currencyId) {
-      setCurrencyId(parsed.currencyId);
-    }
-  }, []);
+  const applyParsedQr = useCallback(
+    (parsed) => {
+      if (!parsed) return;
+      if (parsed.amount && Number(parsed.amount) > 0) {
+        setAmount(String(parsed.amount));
+      }
+      if (parsed.date) {
+        setDate(parsed.date);
+      }
+      if (parsed.description) {
+        setDescription(parsed.description);
+      }
+      if (parsed.currencyId && (currencies || []).length > 0) {
+        setCurrencyId(parsed.currencyId);
+      }
+    },
+    [currencies],
+  );
 
   const handleQrDetected = useCallback(
-    (rawText) => {
+    (payload) => {
+      const rawText =
+        typeof payload === "string"
+          ? payload
+          : payload?.rawText || payload?.text || "";
+      if (!rawText) {
+        setFormError("QR kod nije vratio tekstualne podatke.");
+        return;
+      }
       setFormError("");
       const parsed = parseReceiptQrText(rawText, currencies);
       applyParsedQr(parsed);
+      setScannerOpen(false);
     },
     [currencies, applyParsedQr],
   );
@@ -209,7 +221,7 @@ export default function TransactionModal({
       setFormError(
         err?.response?.data?.message ||
           err?.message ||
-          "Cuvanje transakcije nije uspelo.",
+          "Čuvanje transakcije nije uspelo.",
       );
     } finally {
       setSubmitting(false);
@@ -250,7 +262,7 @@ export default function TransactionModal({
                 onClick={() => fileInputRef.current?.click()}
                 disabled={scanningFile}
               >
-                {scanningFile ? "Citanje..." : "Ucitaj sliku"}
+                {scanningFile ? "Čitanje..." : "Učitaj sliku"}
               </Button>
               <input
                 ref={fileInputRef}
@@ -321,14 +333,14 @@ export default function TransactionModal({
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} disabled={submitting}>
-            Otkazi
+            Otkaži
           </Button>
           <Button
             variant="contained"
             onClick={handleSave}
             disabled={submitting}
           >
-            Sacuvaj
+            Sačuvaj
           </Button>
         </DialogActions>
       </Dialog>
