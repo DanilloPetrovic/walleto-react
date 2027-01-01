@@ -1,137 +1,66 @@
-import { Html5Qrcode } from "html5-qrcode";
-import jsQR from "jsqr";
+import { BrowserQRCodeReader } from "@zxing/browser";
+import { DecodeHintType, BarcodeFormat } from "@zxing/library";
 
-function createCanvas(width, height) {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, width);
-  canvas.height = Math.max(1, height);
-  return canvas;
+function createReader() {
+  const hints = new Map();
+  hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.QR_CODE]);
+  hints.set(DecodeHintType.TRY_HARDER, true);
+  return new BrowserQRCodeReader(hints);
 }
 
-function tryJsQrOnImageData(imageData) {
-  const attempts = ["dontInvert", "attemptBoth"];
-  for (const inversionAttempts of attempts) {
-    const code = jsQR(imageData.data, imageData.width, imageData.height, {
-      inversionAttempts,
-    });
-    if (code?.data) return code.data;
-  }
-  return null;
-}
-
-function buildContrastImageData(ctx, width, height, threshold = null) {
-  const imgData = ctx.getImageData(0, 0, width, height);
-  const data = imgData.data;
-
-  if (threshold === null) {
-    let min = 255;
-    let max = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      if (lum < min) min = lum;
-      if (lum > max) max = lum;
-    }
-    const span = Math.max(1, max - min);
-    for (let i = 0; i < data.length; i += 4) {
-      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const norm = Math.min(255, Math.max(0, ((lum - min) / span) * 255));
-      data[i] = norm;
-      data[i + 1] = norm;
-      data[i + 2] = norm;
-    }
-    return imgData;
-  }
-
-  for (let i = 0; i < data.length; i += 4) {
-    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-    const val = lum >= threshold ? 255 : 0;
-    data[i] = val;
-    data[i + 1] = val;
-    data[i + 2] = val;
-  }
-  return imgData;
-}
-
-async function decodeQrFileWithHtml5Qrcode(file) {
-  const probeId = "walleto-qr-file-probe";
-  let host = document.getElementById(probeId);
-  const created = !host;
-  if (!host) {
-    host = document.createElement("div");
-    host.id = probeId;
-    host.style.display = "none";
-    document.body.appendChild(host);
-  }
-
-  const scanner = new Html5Qrcode(probeId, false);
-  try {
-    return await scanner.scanFile(file, true);
-  } finally {
-    try {
-      await scanner.clear();
-    } catch {}
-    if (created && host.parentNode) {
-      host.parentNode.removeChild(host);
-    }
-  }
-}
-
-function decodeImageFileWithJsQr(file) {
+function loadImage(file) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const scales = [1, 0.75, 0.5];
-        for (const scaleFactor of scales) {
-          const maxSide = 1800;
-          const baseScale = Math.min(
-            1,
-            maxSide / Math.max(img.width, img.height),
-          );
-          const w = Math.max(
-            1,
-            Math.round(img.width * baseScale * scaleFactor),
-          );
-          const h = Math.max(
-            1,
-            Math.round(img.height * baseScale * scaleFactor),
-          );
-          const canvas = createCanvas(w, h);
-          const ctx = canvas.getContext("2d", { willReadFrequently: true });
-          ctx.drawImage(img, 0, 0, w, h);
-
-          const fullData = ctx.getImageData(0, 0, w, h);
-          const direct = tryJsQrOnImageData(fullData);
-          if (direct) {
-            resolve(direct);
-            return;
-          }
-
-          const stretched = buildContrastImageData(ctx, w, h, null);
-          const stretchedCode = tryJsQrOnImageData(stretched);
-          if (stretchedCode) {
-            resolve(stretchedCode);
-            return;
-          }
-
-          for (const threshold of [115, 145, 175]) {
-            const bin = buildContrastImageData(ctx, w, h, threshold);
-            const binCode = tryJsQrOnImageData(bin);
-            if (binCode) {
-              resolve(binCode);
-              return;
-            }
-          }
-        }
-        reject(new Error("QR kod nije prepoznat na slici."));
-      };
-      img.onerror = () => reject(new Error("Neispravna slika računa."));
-      img.src = reader.result;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
     };
-    reader.onerror = () => reject(new Error("Greška pri čitanju fajla."));
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Neispravna slika računa."));
+    };
+    img.src = url;
   });
+}
+
+function decodeFromCrop(reader, img, sx, sy, sw, sh) {
+  const canvas = document.createElement("canvas");
+  const maxSide = 1600;
+  const scale = Math.min(1, maxSide / Math.max(sw, sh));
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  return reader.decodeFromCanvas(canvas);
+}
+
+async function decodeReceiptImage(file) {
+  const reader = createReader();
+  const img = await loadImage(file);
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+
+  const crops = [
+    [0, 0, w, h],
+    [0, Math.floor(h * 0.55), w, Math.ceil(h * 0.45)],
+    [0, 0, w, Math.ceil(h * 0.45)],
+    [
+      Math.floor(w * 0.15),
+      Math.floor(h * 0.15),
+      Math.floor(w * 0.7),
+      Math.floor(h * 0.7),
+    ],
+  ];
+
+  for (const [sx, sy, sw, sh] of crops) {
+    try {
+      const res = await decodeFromCrop(reader, img, sx, sy, sw, sh);
+      if (res?.getText()) return res.getText();
+    } catch {}
+  }
+
+  throw new Error("QR kod nije prepoznat na slici.");
 }
 
 const normalizeDateStr = (raw) => {
@@ -261,17 +190,6 @@ export const parseReceiptQrText = (rawText, currencies = []) => {
 };
 
 export const scanReceiptQrFromFile = async (file, currencies = []) => {
-  let rawText;
-  try {
-    rawText = await decodeQrFileWithHtml5Qrcode(file);
-  } catch {
-    rawText = await decodeImageFileWithJsQr(file);
-  }
+  const rawText = await decodeReceiptImage(file);
   return parseReceiptQrText(rawText, currencies);
-};
-
-export const scanReceiptQrFromImageData = (imageData, currencies = []) => {
-  const code = tryJsQrOnImageData(imageData);
-  if (!code) return null;
-  return parseReceiptQrText(code, currencies);
 };

@@ -13,34 +13,37 @@ import {
   LinearProgress,
 } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
-
-const SCANNER_ELEMENT_ID = "walleto-html5-qr-reader";
+import { BrowserQRCodeReader } from "@zxing/browser";
+import { DecodeHintType, BarcodeFormat } from "@zxing/library";
 
 export default function LiveQrScannerDialog({ open, onClose, onDetected }) {
-  const scannerRef = useRef(null);
+  const videoRef = useRef(null);
+  const controlsRef = useRef(null);
   const lockedRef = useRef(false);
+  const onDetectedRef = useRef(onDetected);
+  const onCloseRef = useRef(onClose);
 
   const [error, setError] = useState("");
   const [status, setStatus] = useState("idle");
 
-  const cleanupScanner = useCallback(async () => {
-    const instance = scannerRef.current;
-    scannerRef.current = null;
-    if (!instance) return;
+  useEffect(() => {
+    onDetectedRef.current = onDetected;
+    onCloseRef.current = onClose;
+  }, [onDetected, onClose]);
+
+  const stopScanner = useCallback(() => {
     try {
-      if (instance.isScanning) {
-        await instance.stop();
-      }
+      controlsRef.current?.stop();
     } catch {}
-    try {
-      await instance.clear();
-    } catch {}
+    controlsRef.current = null;
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
   }, []);
 
   useEffect(() => {
     if (!open) {
-      cleanupScanner();
+      stopScanner();
       setStatus("idle");
       return;
     }
@@ -50,74 +53,78 @@ export default function LiveQrScannerDialog({ open, onClose, onDetected }) {
     setError("");
     setStatus("starting");
 
-    const timer = setTimeout(async () => {
-      if (cancelled) return;
-      const mountEl = document.getElementById(SCANNER_ELEMENT_ID);
-      if (!mountEl) {
-        setStatus("error");
-        setError("Kontejner skenera nije pronađen.");
-        return;
-      }
+    const hints = new Map();
+    hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.QR_CODE]);
+    hints.set(DecodeHintType.TRY_HARDER, true);
 
+    const reader = new BrowserQRCodeReader(hints, {
+      delayBetweenScanAttempts: 120,
+      delayBetweenScanSuccess: 500,
+    });
+
+    const start = async () => {
       try {
-        const html5QrCode = new Html5Qrcode(SCANNER_ELEMENT_ID, {
-          formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-          verbose: false,
-        });
-        scannerRef.current = html5QrCode;
+        const videoEl = videoRef.current;
+        if (!videoEl) return;
 
-        await html5QrCode.start(
-          { facingMode: "environment" },
+        const controls = await reader.decodeFromConstraints(
           {
-            fps: 12,
-            qrbox: (viewfinderWidth, viewfinderHeight) => {
-              const edge = Math.floor(
-                Math.min(viewfinderWidth, viewfinderHeight) * 0.72,
-              );
-              return {
-                width: Math.max(180, edge),
-                height: Math.max(180, edge),
-              };
+            audio: false,
+            video: {
+              facingMode: { ideal: "environment" },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
             },
           },
-          (decodedText) => {
+          videoEl,
+          (result, err) => {
             if (cancelled || lockedRef.current) return;
-            lockedRef.current = true;
-            setStatus("found");
-            cleanupScanner().finally(() => {
-              if (!cancelled) {
-                onDetected(decodedText);
-                onClose();
-              }
-            });
+            if (result) {
+              lockedRef.current = true;
+              setStatus("found");
+              const text = result.getText();
+              stopScanner();
+              onDetectedRef.current?.(text);
+              onCloseRef.current?.();
+              return;
+            }
+            if (err && err.name !== "NotFoundException") {
+              setError(err.message || "Greška pri čitanju kadra.");
+            }
           },
-          () => {},
         );
 
-        if (!cancelled) {
-          setStatus("scanning");
+        if (cancelled) {
+          controls.stop();
+          return;
         }
+
+        controlsRef.current = controls;
+        setStatus("scanning");
       } catch (err) {
         if (!cancelled) {
           setStatus("error");
           setError(
-            err?.message ||
-              "Nije moguće pokrenuti kameru. Proveri HTTPS i dozvole.",
+            err?.name === "NotAllowedError"
+              ? "Dozvola za kameru je odbijena."
+              : err?.message || "Nije moguće pokrenuti kameru.",
           );
         }
       }
-    }, 120);
+    };
+
+    const timer = setTimeout(start, 100);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      cleanupScanner();
+      stopScanner();
     };
-  }, [open, onClose, onDetected, cleanupScanner]);
+  }, [open, stopScanner]);
 
-  const handleClose = async () => {
-    await cleanupScanner();
-    onClose();
+  const handleClose = () => {
+    stopScanner();
+    onCloseRef.current?.();
   };
 
   const statusLabel =
@@ -158,17 +165,29 @@ export default function LiveQrScannerDialog({ open, onClose, onDetected }) {
         <Stack spacing={1.5}>
           {error && <Alert severity="error">{error}</Alert>}
           <Box
-            id={SCANNER_ELEMENT_ID}
             sx={{
+              position: "relative",
               width: "100%",
-              minHeight: 280,
+              aspectRatio: "3 / 4",
               borderRadius: 2,
               overflow: "hidden",
               bgcolor: "#000",
             }}
-          />
+          >
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                display: "block",
+              }}
+            />
+          </Box>
           <Typography variant="caption" color="text.secondary" align="center">
-            Drži račun mirno na 15–25 cm od kamere i izbegavaj direktan odsjaj.
+            Poravnaj samo QR kvadrat u kadar bez odsjaja.
           </Typography>
         </Stack>
       </DialogContent>
