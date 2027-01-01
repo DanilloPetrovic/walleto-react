@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
-import { decodeQrFromFile } from "../utils/receiptQrParser";
+import { decodeQrFromFile } from "./decodeQrFromFile";
 
 export default function QrScannerModal({ onDecoded, onClose }) {
   const containerId = "qr-reader-region";

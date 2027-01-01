@@ -28,3 +28,29 @@ export async function decodeQrFromFile(file) {
 
   return result.data;
 }
+
+export function parseReceiptQrText(rawText) {
+  if (!rawText || typeof rawText !== "string") {
+    return null;
+  }
+
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const amountMatch = trimmed.match(
+    /(?:total|amount|iznos|ukupno)[:=\s]*([0-9]+(?:[.,][0-9]{1,2})?)/i,
+  );
+  const dateMatch = trimmed.match(
+    /(\d{4}-\d{2}-\d{2}|\d{2}[./]\d{2}[./]\d{4})/,
+  );
+
+  return {
+    raw: trimmed,
+    amount: amountMatch ? Number(amountMatch[1].replace(",", ".")) : null,
+    date: dateMatch ? dateMatch[1] : null,
+  };
+}
+
+export default parseReceiptQrText;
