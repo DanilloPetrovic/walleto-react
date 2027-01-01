@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Dialog,
   DialogTitle,
@@ -12,9 +12,14 @@ import {
   Box,
 } from "@mui/material";
 import QrCodeScannerIcon from "@mui/icons-material/QrCodeScanner";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
 import LiveQrScannerDialog from "./LiveQrScannerDialog";
+import {
+  parseReceiptQrText,
+  scanReceiptQrFromFile,
+} from "../utils/receiptQrParser";
 
 function toInputDate(value) {
   if (!value) {
@@ -38,48 +43,6 @@ function toInputDate(value) {
   return `${y}-${m}-${d}`;
 }
 
-function parseQrPayload(rawText) {
-  if (!rawText || typeof rawText !== "string") return null;
-  const trimmed = rawText.trim();
-
-  if (trimmed.includes("||") || trimmed.includes("AMT:")) {
-    const amtMatch = trimmed.match(/AMT:([0-9.,]+)/i);
-    const amount = amtMatch ? amtMatch[1].replace(",", ".") : "";
-    const parts = trimmed.split("||");
-    const datePart = parts.find((p) =>
-      /^\d{2}\.\d{2}\.\d{4}$|^\d{4}-\d{2}-\d{2}/.test(p.trim()),
-    );
-    return {
-      amount,
-      date: datePart ? toInputDate(datePart.trim()) : "",
-      description: parts[0] ? parts[0].trim() : trimmed,
-    };
-  }
-
-  try {
-    const url = new URL(trimmed);
-    const amount =
-      url.searchParams.get("amount") ||
-      url.searchParams.get("total") ||
-      url.searchParams.get("amt") ||
-      "";
-    const date =
-      url.searchParams.get("date") || url.searchParams.get("sdcDateTime") || "";
-    return {
-      amount: amount.replace(",", "."),
-      date: date ? toInputDate(date) : "",
-      description: url.hostname || trimmed,
-    };
-  } catch {
-    const numMatch = trimmed.match(/(\d+[.,]\d{1,2})/);
-    return {
-      amount: numMatch ? numMatch[1].replace(",", ".") : "",
-      date: "",
-      description: trimmed.slice(0, 80),
-    };
-  }
-}
-
 export default function TransactionModal({
   open,
   onClose,
@@ -90,6 +53,7 @@ export default function TransactionModal({
 }) {
   const { user } = useAuth();
   const { displayCurrency } = usePreferences();
+  const fileInputRef = useRef(null);
 
   const [transactionType, setTransactionType] = useState("expense");
   const [amount, setAmount] = useState("");
@@ -98,6 +62,7 @@ export default function TransactionModal({
   const [description, setDescription] = useState("");
   const [date, setDate] = useState(() => toInputDate(null));
   const [submitting, setSubmitting] = useState(false);
+  const [scanningFile, setScanningFile] = useState(false);
   const [formError, setFormError] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
 
@@ -170,8 +135,7 @@ export default function TransactionModal({
     setCategoryId(list[0]?.id || "");
   };
 
-  const handleQrDetected = useCallback((rawText) => {
-    const parsed = parseQrPayload(rawText);
+  const applyParsedQr = useCallback((parsed) => {
     if (!parsed) return;
     if (parsed.amount && Number(parsed.amount) > 0) {
       setAmount(String(parsed.amount));
@@ -182,7 +146,36 @@ export default function TransactionModal({
     if (parsed.description) {
       setDescription(parsed.description);
     }
+    if (parsed.currencyId) {
+      setCurrencyId(parsed.currencyId);
+    }
   }, []);
+
+  const handleQrDetected = useCallback(
+    (rawText) => {
+      setFormError("");
+      const parsed = parseReceiptQrText(rawText, currencies);
+      applyParsedQr(parsed);
+    },
+    [currencies, applyParsedQr],
+  );
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setFormError("");
+    setScanningFile(true);
+    try {
+      const parsed = await scanReceiptQrFromFile(file, currencies);
+      applyParsedQr(parsed);
+    } catch (err) {
+      setFormError(err?.message || "QR kod nije prepoznat na slici.");
+    } finally {
+      setScanningFile(false);
+    }
+  };
 
   const handleSave = async () => {
     setFormError("");
@@ -216,7 +209,7 @@ export default function TransactionModal({
       setFormError(
         err?.response?.data?.message ||
           err?.message ||
-          "Čuvanje transakcije nije uspelo.",
+          "Cuvanje transakcije nije uspelo.",
       );
     } finally {
       setSubmitting(false);
@@ -233,15 +226,39 @@ export default function TransactionModal({
           <Stack spacing={2} sx={{ pt: 1 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
 
-            <Box sx={{ display: "flex", justifyContent: "center" }}>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "center",
+                gap: 1,
+                flexWrap: "wrap",
+              }}
+            >
               <Button
                 variant="outlined"
                 size="small"
                 startIcon={<QrCodeScannerIcon />}
                 onClick={() => setScannerOpen(true)}
+                disabled={scanningFile}
               >
                 Skeniraj QR kamerom
               </Button>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<UploadFileIcon />}
+                onClick={() => fileInputRef.current?.click()}
+                disabled={scanningFile}
+              >
+                {scanningFile ? "Citanje..." : "Ucitaj sliku"}
+              </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={handleFileChange}
+              />
             </Box>
 
             <TextField
@@ -304,14 +321,14 @@ export default function TransactionModal({
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} disabled={submitting}>
-            Otkaži
+            Otkazi
           </Button>
           <Button
             variant="contained"
             onClick={handleSave}
             disabled={submitting}
           >
-            Sačuvaj
+            Sacuvaj
           </Button>
         </DialogActions>
       </Dialog>

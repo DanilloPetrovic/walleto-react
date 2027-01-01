@@ -24,12 +24,7 @@ import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import AppShell from "../components/AppShell";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
-import {
-  getTodayIE,
-  getThisWeekIE,
-  getThisMonthIE,
-  getCurrencies,
-} from "../api/transactionApi";
+import { listUserTransactions, getCurrencies } from "../api/transactionApi";
 import {
   buildRateMap,
   convertAmount,
@@ -39,10 +34,34 @@ import {
 import LoadingScreen from "../components/LoadingScreen";
 
 const PERIOD_LABELS = {
+  all: "Sve",
   day: "Dan",
   week: "Nedelja",
   month: "Mesec",
+  range: "Raspon",
 };
+
+function parseDateSafe(tx) {
+  const candidate =
+    tx?.transactionDate ||
+    tx?.date ||
+    tx?.createdAt ||
+    tx?.timestamp ||
+    tx?.updatedAt;
+  if (!candidate) return null;
+  if (typeof candidate === "string") {
+    const euMatch = candidate.trim().match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+    if (euMatch) {
+      return new Date(
+        Number(euMatch[3]),
+        Number(euMatch[2]) - 1,
+        Number(euMatch[1]),
+      );
+    }
+  }
+  const parsed = new Date(candidate);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
 
 function formatTxDate(tx) {
   const candidate = tx?.transactionDate || tx?.date || tx?.createdAt;
@@ -75,10 +94,25 @@ function formatTxDate(tx) {
 }
 
 function getTxTime(tx) {
-  const candidate = tx?.transactionDate || tx?.date || tx?.createdAt;
-  if (!candidate) return 0;
-  const time = new Date(candidate).getTime();
-  return Number.isNaN(time) ? 0 : time;
+  const d = parseDateSafe(tx);
+  return d ? d.getTime() : 0;
+}
+
+function normalizeCurrencyId(item, currencies) {
+  const raw = item?.currencyId ?? item?.currency_id ?? item?.currency;
+  if (typeof raw === "number") return raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed !== "" && !Number.isNaN(Number(trimmed)))
+      return Number(trimmed);
+    const found = (currencies || []).find(
+      (c) =>
+        c?.code?.toUpperCase() === trimmed.toUpperCase() ||
+        c?.symbol?.toUpperCase() === trimmed.toUpperCase(),
+    );
+    if (found?.id != null) return found.id;
+  }
+  return null;
 }
 
 function getCurrencyCode(tx, currencies) {
@@ -90,6 +124,25 @@ function getCurrencyCode(tx, currencies) {
   return match?.code ? String(match.code).toUpperCase() : "RSD";
 }
 
+function toLocalMonthKey(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+function toLocalDayKey(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseLocalYmd(ymd) {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(y, m - 1, d, 0, 0, 0, 0);
+}
+
 export default function PeriodTransactionsPage() {
   const theme = useTheme();
   const navigate = useNavigate();
@@ -99,15 +152,13 @@ export default function PeriodTransactionsPage() {
 
   const txType = searchParams.get("type") === "income" ? "income" : "expense";
   const periodParam = searchParams.get("period");
-  const period = ["day", "week", "month"].includes(periodParam)
+  const period = ["all", "day", "week", "month", "range"].includes(periodParam)
     ? periodParam
     : "month";
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [todayData, setTodayData] = useState({ incomes: [], expenses: [] });
-  const [weekData, setWeekData] = useState({ incomes: [], expenses: [] });
-  const [monthData, setMonthData] = useState({ incomes: [], expenses: [] });
+  const [transactions, setTransactions] = useState([]);
   const [currencies, setCurrencies] = useState([]);
 
   const loadPeriodData = useCallback(async () => {
@@ -115,18 +166,14 @@ export default function PeriodTransactionsPage() {
     setLoading(true);
     setError("");
     try {
-      const [todayRes, weekRes, monthRes, currRes] = await Promise.all([
-        getTodayIE(user.id),
-        getThisWeekIE(user.id),
-        getThisMonthIE(user.id),
+      const [txRes, currRes] = await Promise.all([
+        listUserTransactions(user.id),
         getCurrencies(),
       ]);
-      setTodayData(todayRes || { incomes: [], expenses: [] });
-      setWeekData(weekRes || { incomes: [], expenses: [] });
-      setMonthData(monthRes || { incomes: [], expenses: [] });
+      setTransactions(Array.isArray(txRes) ? txRes : []);
       setCurrencies(currRes?.currency || []);
     } catch (err) {
-      setError(err.response?.data?.message || "Greška pri učitavanju stavki.");
+      setError(err.response?.data?.message || "Greska pri ucitavanju stavki.");
     } finally {
       setLoading(false);
     }
@@ -139,12 +186,65 @@ export default function PeriodTransactionsPage() {
   const rateMap = useMemo(() => buildRateMap(currencies), [currencies]);
 
   const items = useMemo(() => {
-    const source =
-      period === "day" ? todayData : period === "week" ? weekData : monthData;
-    const list =
-      txType === "income" ? source?.incomes || [] : source?.expenses || [];
-    return [...list].sort((a, b) => getTxTime(b) - getTxTime(a));
-  }, [period, txType, todayData, weekData, monthData]);
+    const monthParam = searchParams.get("month");
+    const dateParam = searchParams.get("date");
+    const fromParam = searchParams.get("from");
+    const toParam = searchParams.get("to");
+
+    const fromBound = parseLocalYmd(fromParam);
+    const toBound = parseLocalYmd(toParam);
+    if (toBound) toBound.setHours(23, 59, 59, 999);
+
+    const fallbackMonth = toLocalMonthKey(new Date());
+    const targetMonth =
+      monthParam && /^\d{4}-\d{2}$/.test(monthParam)
+        ? monthParam
+        : fallbackMonth;
+
+    return transactions
+      .map((tx) => ({
+        ...tx,
+        currencyId: normalizeCurrencyId(tx, currencies),
+      }))
+      .filter((tx) => {
+        if (tx.transactionType !== txType) return false;
+        if (period === "all") return true;
+
+        const d = parseDateSafe(tx);
+        if (!d) return false;
+
+        if (period === "month") {
+          return toLocalMonthKey(d) === targetMonth;
+        }
+
+        if (period === "day") {
+          const targetDay = dateParam || toLocalDayKey(new Date());
+          return toLocalDayKey(d) === targetDay;
+        }
+
+        if (fromBound && d < fromBound) return false;
+        if (toBound && d > toBound) return false;
+        return true;
+      })
+      .sort((a, b) => getTxTime(b) - getTxTime(a));
+  }, [transactions, currencies, searchParams, txType, period]);
+
+  const periodBadgeLabel = useMemo(() => {
+    if (period === "month" && searchParams.get("month")) {
+      return searchParams.get("month");
+    }
+    if (period === "day" && searchParams.get("date")) {
+      return searchParams.get("date");
+    }
+    if (
+      period === "range" &&
+      searchParams.get("from") &&
+      searchParams.get("to")
+    ) {
+      return `${searchParams.get("from")} - ${searchParams.get("to")}`;
+    }
+    return PERIOD_LABELS[period];
+  }, [period, searchParams]);
 
   const totalConverted = useMemo(
     () => sumTransactionsConverted(items, displayCurrency, rateMap),
@@ -191,12 +291,12 @@ export default function PeriodTransactionsPage() {
                 </Typography>
                 <Chip
                   size="small"
-                  label={PERIOD_LABELS[period]}
+                  label={periodBadgeLabel}
                   sx={{ height: 22, borderRadius: 1.5, fontWeight: 600 }}
                 />
               </Stack>
               <Typography variant="body2" color="text.secondary">
-                {items.length} {items.length === 1 ? "stavka" : "stavki"} •{" "}
+                {items.length} {items.length === 1 ? "stavka" : "stavki"} /{" "}
                 {displayCurrency}
               </Typography>
             </Box>
@@ -228,7 +328,7 @@ export default function PeriodTransactionsPage() {
             >
               <Box>
                 <Typography variant="caption" color="text.secondary">
-                  Ukupno u periodu ({PERIOD_LABELS[period]})
+                  Ukupno u periodu ({periodBadgeLabel})
                 </Typography>
                 <Typography
                   variant="h6"
@@ -256,7 +356,7 @@ export default function PeriodTransactionsPage() {
         {loading ? (
           <LoadingScreen
             fullScreen={false}
-            message="Učitavanje transakcija za period..."
+            message="Ucitavanje transakcija za period..."
           />
         ) : items.length === 0 ? (
           <Card

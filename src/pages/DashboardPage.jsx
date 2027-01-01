@@ -7,29 +7,12 @@ import {
   Stack,
   LinearProgress,
   Alert,
-  FormControl,
-  Select,
-  MenuItem,
-  Grid,
-  Card,
-  CardContent,
-  Chip,
-  alpha,
-  useTheme,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
-import TrendingUpIcon from "@mui/icons-material/TrendingUp";
-import TrendingDownIcon from "@mui/icons-material/TrendingDown";
-import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
-import ShowChartIcon from "@mui/icons-material/ShowChart";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
 import {
   getCurrentMoney,
-  getTodayIE,
-  getThisWeekIE,
-  getThisMonthIE,
   getTopExpenseCategoryThisMonth,
   listUserTransactions,
   getTransactionCategories,
@@ -40,10 +23,14 @@ import {
   buildRateMap,
   convertAmount,
   sumTransactionsConverted,
-  formatMoney,
 } from "../utils/currency";
+import DashboardFilterBar from "../components/DashboardFilterBar";
+import DashboardStatsGrid from "../components/DashboardStatsGrid";
+import CategoryDonutCard from "../components/CategoryDonutCard";
 import TransactionModal from "../components/TransactionModal";
 import LoadingScreen from "../components/LoadingScreen";
+
+const STORAGE_KEY = "walleto_dashboard_filters_v1";
 
 const PALETTE = [
   "#ef4444",
@@ -56,6 +43,106 @@ const PALETTE = [
   "#ec4899",
 ];
 
+function toIsoDate(d) {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function toIsoMonth(d) {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+function loadSavedFilters(now) {
+  const defaults = {
+    mode: "all",
+    selectedMonth: toIsoMonth(now),
+    selectedWeekDate: toIsoDate(now),
+    selectedDay: toIsoDate(now),
+    rangeFrom: toIsoDate(now),
+    rangeTo: toIsoDate(now),
+  };
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      mode: ["all", "month", "week", "day", "range"].includes(parsed?.mode)
+        ? parsed.mode
+        : defaults.mode,
+      selectedMonth: parsed?.selectedMonth || defaults.selectedMonth,
+      selectedWeekDate: parsed?.selectedWeekDate || defaults.selectedWeekDate,
+      selectedDay: parsed?.selectedDay || defaults.selectedDay,
+      rangeFrom: parsed?.rangeFrom || defaults.rangeFrom,
+      rangeTo: parsed?.rangeTo || defaults.rangeTo,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function parseDateSafe(tx) {
+  const candidate =
+    tx?.transactionDate ||
+    tx?.date ||
+    tx?.createdAt ||
+    tx?.timestamp ||
+    tx?.updatedAt;
+  if (!candidate) return null;
+  if (typeof candidate === "string") {
+    const euMatch = candidate.trim().match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+    if (euMatch) {
+      return new Date(
+        Number(euMatch[3]),
+        Number(euMatch[2]) - 1,
+        Number(euMatch[1]),
+      );
+    }
+  }
+  const parsed = new Date(candidate);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function getIsoWeekBounds(dateStr) {
+  const base = dateStr ? new Date(`${dateStr}T00:00:00`) : new Date();
+  const d = Number.isNaN(base.getTime()) ? new Date() : base;
+  const dayOfWeek = d.getDay();
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const start = new Date(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate() + diffToMonday,
+  );
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(
+    start.getFullYear(),
+    start.getMonth(),
+    start.getDate() + 6,
+  );
+  end.setHours(23, 59, 59, 999);
+  return { start, end };
+}
+
+function normalizeCurrencyId(item, currencies) {
+  const raw = item?.currencyId ?? item?.currency_id ?? item?.currency;
+  if (typeof raw === "number") return raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed !== "" && !Number.isNaN(Number(trimmed)))
+      return Number(trimmed);
+    const found = (currencies || []).find(
+      (c) =>
+        c?.code?.toUpperCase() === trimmed.toUpperCase() ||
+        c?.symbol?.toUpperCase() === trimmed.toUpperCase(),
+    );
+    if (found?.id != null) return found.id;
+  }
+  return null;
+}
+
 function getBucketKey(dateValue, period) {
   const d = new Date(dateValue);
   if (Number.isNaN(d.getTime())) return null;
@@ -63,10 +150,7 @@ function getBucketKey(dateValue, period) {
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
 
-  if (period === "day") {
-    return `${year}-${month}-${day}`;
-  }
-
+  if (period === "day") return `${year}-${month}-${day}`;
   if (period === "week") {
     const utcDate = new Date(Date.UTC(year, d.getMonth(), d.getDate()));
     const dayNum = utcDate.getUTCDay() || 7;
@@ -75,17 +159,28 @@ function getBucketKey(dateValue, period) {
     const weekNo = Math.ceil(((utcDate - yearStart) / 86400000 + 1) / 7);
     return `${utcDate.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
   }
-
   return `${year}-${month}`;
 }
 
 export default function DashboardPage() {
-  const theme = useTheme();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { displayCurrency } = usePreferences();
 
-  const [period, setPeriod] = useState("month");
+  const now = useMemo(() => new Date(), []);
+  const initialFilters = useMemo(() => loadSavedFilters(now), [now]);
+
+  const [mode, setMode] = useState(initialFilters.mode);
+  const [selectedMonth, setSelectedMonth] = useState(
+    initialFilters.selectedMonth,
+  );
+  const [selectedWeekDate, setSelectedWeekDate] = useState(
+    initialFilters.selectedWeekDate,
+  );
+  const [selectedDay, setSelectedDay] = useState(initialFilters.selectedDay);
+  const [rangeFrom, setRangeFrom] = useState(initialFilters.rangeFrom);
+  const [rangeTo, setRangeTo] = useState(initialFilters.rangeTo);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [money, setMoney] = useState({
@@ -93,34 +188,35 @@ export default function DashboardPage() {
     totalExpense: 0,
     currentMoney: 0,
   });
-  const [todayData, setTodayData] = useState({ incomes: [], expenses: [] });
-  const [weekData, setWeekData] = useState({ incomes: [], expenses: [] });
-  const [monthData, setMonthData] = useState({ incomes: [], expenses: [] });
   const [topCategory, setTopCategory] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [categories, setCategories] = useState({ income: [], expense: [] });
   const [currencies, setCurrencies] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
 
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          mode,
+          selectedMonth,
+          selectedWeekDate,
+          selectedDay,
+          rangeFrom,
+          rangeTo,
+        }),
+      );
+    } catch {}
+  }, [mode, selectedMonth, selectedWeekDate, selectedDay, rangeFrom, rangeTo]);
+
   const loadAllStats = useCallback(async () => {
     if (!user?.id) return;
     setLoading(true);
     setError("");
     try {
-      const [
-        moneyRes,
-        todayRes,
-        weekRes,
-        monthRes,
-        topRes,
-        txRes,
-        catRes,
-        currRes,
-      ] = await Promise.all([
+      const [moneyRes, topRes, txRes, catRes, currRes] = await Promise.all([
         getCurrentMoney(user.id),
-        getTodayIE(user.id),
-        getThisWeekIE(user.id),
-        getThisMonthIE(user.id),
         getTopExpenseCategoryThisMonth(user.id),
         listUserTransactions(user.id),
         getTransactionCategories(user.id),
@@ -128,9 +224,6 @@ export default function DashboardPage() {
       ]);
 
       setMoney(moneyRes);
-      setTodayData(todayRes);
-      setWeekData(weekRes);
-      setMonthData(monthRes);
       setTopCategory(topRes);
       setTransactions(Array.isArray(txRes) ? txRes : []);
       setCategories({
@@ -140,7 +233,7 @@ export default function DashboardPage() {
       setCurrencies(currRes?.currency || []);
     } catch (err) {
       setError(
-        err.response?.data?.message || "Greška pri učitavanju statistike.",
+        err.response?.data?.message || "Greska pri ucitavanju statistike.",
       );
     } finally {
       setLoading(false);
@@ -151,96 +244,143 @@ export default function DashboardPage() {
     loadAllStats();
   }, [loadAllStats]);
 
-  const rateMap = buildRateMap(currencies);
+  const rateMap = useMemo(() => buildRateMap(currencies), [currencies]);
 
-  const balanceConverted =
-    sumTransactionsConverted(
-      transactions.filter((t) => t.transactionType === "income"),
-      displayCurrency,
-      rateMap,
-    ) -
-    sumTransactionsConverted(
-      transactions.filter((t) => t.transactionType === "expense"),
-      displayCurrency,
-      rateMap,
-    );
-
-  const todayExpenseConverted = sumTransactionsConverted(
-    todayData.expenses,
-    displayCurrency,
-    rateMap,
-  );
-  const todayIncomeConverted = sumTransactionsConverted(
-    todayData.incomes,
-    displayCurrency,
-    rateMap,
-  );
-  const weekExpenseConverted = sumTransactionsConverted(
-    weekData.expenses,
-    displayCurrency,
-    rateMap,
-  );
-  const weekIncomeConverted = sumTransactionsConverted(
-    weekData.incomes,
-    displayCurrency,
-    rateMap,
-  );
-  const monthExpenseConverted = sumTransactionsConverted(
-    monthData.expenses,
-    displayCurrency,
-    rateMap,
-  );
-  const monthIncomeConverted = sumTransactionsConverted(
-    monthData.incomes,
-    displayCurrency,
-    rateMap,
+  const normalizedTransactions = useMemo(
+    () =>
+      transactions.map((tx) => ({
+        ...tx,
+        currencyId: normalizeCurrencyId(tx, currencies),
+      })),
+    [transactions, currencies],
   );
 
-  const periodSource = useMemo(() => {
-    if (period === "day") {
+  const balanceConverted = useMemo(
+    () =>
+      sumTransactionsConverted(
+        normalizedTransactions.filter((t) => t.transactionType === "income"),
+        displayCurrency,
+        rateMap,
+      ) -
+      sumTransactionsConverted(
+        normalizedTransactions.filter((t) => t.transactionType === "expense"),
+        displayCurrency,
+        rateMap,
+      ),
+    [normalizedTransactions, displayCurrency, rateMap],
+  );
+
+  const rangeBounds = useMemo(() => {
+    if (mode === "all") return { startBound: null, endBound: null };
+
+    if (mode === "month") {
+      const [yStr, mStr] = (selectedMonth || toIsoMonth(now)).split("-");
+      const y = Number(yStr);
+      const m = Number(mStr) - 1;
       return {
-        incomes: todayData.incomes || [],
-        expenses: todayData.expenses || [],
+        startBound: new Date(y, m, 1, 0, 0, 0, 0),
+        endBound: new Date(y, m + 1, 0, 23, 59, 59, 999),
       };
     }
-    if (period === "week") {
+
+    if (mode === "week") {
+      const bounds = getIsoWeekBounds(selectedWeekDate);
+      return { startBound: bounds.start, endBound: bounds.end };
+    }
+
+    if (mode === "day") {
+      const base = selectedDay ? new Date(`${selectedDay}T00:00:00`) : now;
       return {
-        incomes: weekData.incomes || [],
-        expenses: weekData.expenses || [],
+        startBound: new Date(
+          base.getFullYear(),
+          base.getMonth(),
+          base.getDate(),
+          0,
+          0,
+          0,
+          0,
+        ),
+        endBound: new Date(
+          base.getFullYear(),
+          base.getMonth(),
+          base.getDate(),
+          23,
+          59,
+          59,
+          999,
+        ),
       };
     }
+
     return {
-      incomes: monthData.incomes || [],
-      expenses: monthData.expenses || [],
+      startBound: rangeFrom ? new Date(`${rangeFrom}T00:00:00`) : null,
+      endBound: rangeTo ? new Date(`${rangeTo}T23:59:59.999`) : null,
     };
-  }, [period, todayData, weekData, monthData]);
+  }, [
+    mode,
+    selectedMonth,
+    selectedWeekDate,
+    selectedDay,
+    rangeFrom,
+    rangeTo,
+    now,
+  ]);
 
-  const periodIncome =
-    period === "day"
-      ? todayIncomeConverted
-      : period === "week"
-        ? weekIncomeConverted
-        : monthIncomeConverted;
+  const filteredByPeriod = useMemo(() => {
+    if (mode === "all") return normalizedTransactions;
+    const { startBound, endBound } = rangeBounds;
 
-  const periodExpense =
-    period === "day"
-      ? todayExpenseConverted
-      : period === "week"
-        ? weekExpenseConverted
-        : monthExpenseConverted;
+    return normalizedTransactions.filter((tx) => {
+      const txDate = parseDateSafe(tx);
+      if (!txDate) return false;
+      if (
+        startBound &&
+        !Number.isNaN(startBound.getTime()) &&
+        txDate < startBound
+      ) {
+        return false;
+      }
+      if (endBound && !Number.isNaN(endBound.getTime()) && txDate > endBound) {
+        return false;
+      }
+      return true;
+    });
+  }, [normalizedTransactions, mode, rangeBounds]);
+
+  const periodIncome = useMemo(
+    () =>
+      sumTransactionsConverted(
+        filteredByPeriod.filter((t) => t.transactionType === "income"),
+        displayCurrency,
+        rateMap,
+      ),
+    [filteredByPeriod, displayCurrency, rateMap],
+  );
+
+  const periodExpense = useMemo(
+    () =>
+      sumTransactionsConverted(
+        filteredByPeriod.filter((t) => t.transactionType === "expense"),
+        displayCurrency,
+        rateMap,
+      ),
+    [filteredByPeriod, displayCurrency, rateMap],
+  );
 
   const { averageSpent, bucketCount } = useMemo(() => {
-    const expenseTx = transactions.filter(
-      (t) => t.transactionType === "expense",
-    );
-    if (!expenseTx.length) {
-      return { averageSpent: 0, bucketCount: 0 };
-    }
+    const sourceTx =
+      mode === "range"
+        ? filteredByPeriod.filter((t) => t.transactionType === "expense")
+        : normalizedTransactions.filter((t) => t.transactionType === "expense");
 
+    if (!sourceTx.length) return { averageSpent: 0, bucketCount: 0 };
+
+    const bucketMode =
+      mode === "day" || mode === "week" || mode === "month" ? mode : "day";
     const buckets = new Map();
     let totalExpenses = 0;
 
-    for (const tx of expenseTx) {
+    for (const tx of sourceTx) {
       const converted = convertAmount(
         tx.amount,
         tx.currencyId,
@@ -248,23 +388,28 @@ export default function DashboardPage() {
         rateMap,
       );
       totalExpenses += converted;
-      const key = getBucketKey(tx.date, period);
-      if (key) {
-        buckets.set(key, (buckets.get(key) || 0) + converted);
-      }
+      const dateValue = tx.transactionDate || tx.date || tx.createdAt;
+      const key = getBucketKey(dateValue, bucketMode);
+      if (key) buckets.set(key, (buckets.get(key) || 0) + converted);
     }
 
     const count = Math.max(1, buckets.size);
-    return {
-      averageSpent: totalExpenses / count,
-      bucketCount: buckets.size,
-    };
-  }, [transactions, period, displayCurrency, rateMap]);
+    return { averageSpent: totalExpenses / count, bucketCount: buckets.size };
+  }, [
+    filteredByPeriod,
+    normalizedTransactions,
+    mode,
+    displayCurrency,
+    rateMap,
+  ]);
 
   const categoryBreakdown = useMemo(() => {
     const grouped = new Map();
-    for (const exp of periodSource.expenses) {
-      const name = exp.category?.name || exp.categoryName || "Ostalo";
+    for (const exp of filteredByPeriod.filter(
+      (t) => t.transactionType === "expense",
+    )) {
+      const name =
+        exp.category?.name || exp.categoryName || exp.category || "Ostalo";
       const val = convertAmount(
         exp.amount,
         exp.currencyId,
@@ -273,7 +418,6 @@ export default function DashboardPage() {
       );
       grouped.set(name, (grouped.get(name) || 0) + val);
     }
-
     return Array.from(grouped.entries())
       .map(([name, value], idx) => ({
         name,
@@ -281,386 +425,133 @@ export default function DashboardPage() {
         color: PALETTE[idx % PALETTE.length],
       }))
       .sort((a, b) => b.value - a.value);
-  }, [periodSource.expenses, displayCurrency, rateMap]);
+  }, [filteredByPeriod, displayCurrency, rateMap]);
 
   const activeTopExpenseCategory = useMemo(() => {
-    if (period === "month" && topCategory) {
+    if (categoryBreakdown.length > 0) {
       return {
-        name: topCategory.category,
-        value: convertAmount(
-          topCategory.totalSpent,
-          1,
-          displayCurrency,
-          rateMap,
-        ),
+        name: categoryBreakdown[0].name,
+        value: categoryBreakdown[0].value,
       };
     }
-    if (!categoryBreakdown.length) return null;
-    return {
-      name: categoryBreakdown[0].name,
-      value: categoryBreakdown[0].value,
-    };
-  }, [period, topCategory, categoryBreakdown, displayCurrency, rateMap]);
-
-  const donutBackground = useMemo(() => {
-    if (!categoryBreakdown.length || periodExpense <= 0) {
-      return alpha(theme.palette.text.secondary, 0.16);
+    const currentMonthIso = toIsoMonth(now);
+    if (
+      mode === "month" &&
+      selectedMonth === currentMonthIso &&
+      topCategory?.category
+    ) {
+      const topCurrencyId = normalizeCurrencyId(topCategory, currencies);
+      return {
+        name: topCategory.category,
+        value: topCurrencyId
+          ? convertAmount(
+              topCategory.totalSpent,
+              topCurrencyId,
+              displayCurrency,
+              rateMap,
+            )
+          : Number(topCategory.totalSpent || 0),
+      };
     }
-    let deg = 0;
-    const stops = categoryBreakdown.map((cat) => {
-      const start = deg;
-      const end = deg + (cat.value / periodExpense) * 360;
-      deg = end;
-      return `${cat.color} ${start.toFixed(2)}deg ${end.toFixed(2)}deg`;
-    });
-    return `conic-gradient(${stops.join(", ")})`;
-  }, [categoryBreakdown, periodExpense, theme.palette.text.secondary]);
+    return null;
+  }, [
+    categoryBreakdown,
+    mode,
+    selectedMonth,
+    now,
+    topCategory,
+    currencies,
+    displayCurrency,
+    rateMap,
+  ]);
 
-  const periodLabel =
-    period === "day" ? "danu" : period === "week" ? "nedelji" : "mesecu";
+  const periodLabel = useMemo(() => {
+    if (mode === "all") return "sve vreme";
+    if (mode === "month") {
+      const [y, m] = (selectedMonth || toIsoMonth(now)).split("-");
+      return `${m}.${y}`;
+    }
+    if (mode === "week") {
+      const { start, end } = getIsoWeekBounds(selectedWeekDate);
+      return `${start.toLocaleDateString("sr-RS")} - ${end.toLocaleDateString("sr-RS")}`;
+    }
+    if (mode === "day") {
+      const d = selectedDay ? new Date(`${selectedDay}T00:00:00`) : now;
+      return Number.isNaN(d.getTime())
+        ? selectedDay
+        : d.toLocaleDateString("sr-RS");
+    }
+    const fromLabel = rangeFrom
+      ? new Date(`${rangeFrom}T00:00:00`).toLocaleDateString("sr-RS")
+      : "...";
+    const toLabel = rangeTo
+      ? new Date(`${rangeTo}T00:00:00`).toLocaleDateString("sr-RS")
+      : "...";
+    return `${fromLabel} - ${toLabel}`;
+  }, [
+    mode,
+    selectedMonth,
+    selectedWeekDate,
+    selectedDay,
+    rangeFrom,
+    rangeTo,
+    now,
+  ]);
 
-  const averageSubtitle =
-    period === "day"
-      ? `Prosek po danu (${bucketCount} ${bucketCount === 1 ? "dan" : "dana"})`
-      : period === "week"
-        ? `Prosek po nedelji (${bucketCount} ${bucketCount === 1 ? "nedelja" : "nedelja"})`
-        : `Prosek po mesecu (${bucketCount} ${bucketCount === 1 ? "mesec" : "meseci"})`;
+  const averageSubtitle = useMemo(() => {
+    if (mode === "range") {
+      return `Prosek u rasponu (${bucketCount} ${bucketCount === 1 ? "dan" : "dana"})`;
+    }
+    if (mode === "day") {
+      return `Prosek po danu (${bucketCount} ${bucketCount === 1 ? "dan" : "dana"})`;
+    }
+    if (mode === "week") {
+      return `Prosek po nedelji (${bucketCount} ${bucketCount === 1 ? "nedelja" : "nedelja"})`;
+    }
+    return `Prosek po mesecu (${bucketCount} ${bucketCount === 1 ? "mesec" : "meseci"})`;
+  }, [mode, bucketCount]);
+
+  const handleSelectType = useCallback(
+    (type) => {
+      const params = new URLSearchParams();
+      params.set("type", type);
+      params.set("period", mode);
+
+      if (mode === "day" && selectedDay) {
+        params.set("date", selectedDay);
+      } else if (mode === "week" && selectedWeekDate) {
+        const { start, end } = getIsoWeekBounds(selectedWeekDate);
+        params.set("date", selectedWeekDate);
+        params.set("from", toIsoDate(start));
+        params.set("to", toIsoDate(end));
+      } else if (mode === "month" && selectedMonth) {
+        params.set("month", selectedMonth);
+      } else if (mode === "range") {
+        if (rangeFrom) params.set("from", rangeFrom);
+        if (rangeTo) params.set("to", rangeTo);
+      }
+
+      navigate(`/transactions/period?${params.toString()}`);
+    },
+    [
+      navigate,
+      mode,
+      selectedDay,
+      selectedWeekDate,
+      selectedMonth,
+      rangeFrom,
+      rangeTo,
+    ],
+  );
 
   const handleCreate = async (payload) => {
     await createTransaction(payload);
     await loadAllStats();
   };
 
-  const statIconBoxSx = (accentColor) => ({
-    width: 34,
-    height: 34,
-    borderRadius: 2,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    ml: 1,
-    bgcolor: alpha(accentColor, 0.14),
-    color: accentColor,
-  });
-
-  const statHeaderSx = {
-    display: "flex",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: 1,
-    mb: 1,
-  };
-
-  const totalCard = (
-    <Card
-      sx={{
-        height: "100%",
-        minWidth: 0,
-        background: `linear-gradient(135deg, ${alpha(
-          theme.palette.primary.main,
-          0.14,
-        )}, ${alpha(theme.palette.secondary.main, 0.06)})`,
-      }}
-    >
-      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
-        <Box sx={statHeaderSx}>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            fontWeight={600}
-            sx={{ flex: 1, minWidth: 0 }}
-          >
-            Ukupno
-          </Typography>
-          <Box sx={statIconBoxSx(theme.palette.primary.main)}>
-            <AccountBalanceWalletIcon fontSize="small" />
-          </Box>
-        </Box>
-        <Typography
-          variant="h5"
-          fontWeight={700}
-          sx={{ wordBreak: "break-word" }}
-        >
-          {formatMoney(balanceConverted || money.currentMoney, displayCurrency)}
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          Ukupan saldo
-        </Typography>
-      </CardContent>
-    </Card>
-  );
-
-  const incomeCard = (
-    <Card
-      onClick={() =>
-        navigate(`/transactions/period?type=income&period=${period}`)
-      }
-      sx={{
-        height: "100%",
-        minWidth: 0,
-        cursor: "pointer",
-        transition: "transform 0.15s ease, border-color 0.15s ease",
-        "&:hover": { transform: "translateY(-2px)", borderColor: "#059669" },
-      }}
-    >
-      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
-        <Box sx={statHeaderSx}>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            fontWeight={600}
-            sx={{ flex: 1, minWidth: 0 }}
-          >
-            Prihod ({periodLabel})
-          </Typography>
-          <Box sx={statIconBoxSx("#059669")}>
-            <TrendingUpIcon fontSize="small" />
-          </Box>
-        </Box>
-        <Typography
-          variant="h5"
-          fontWeight={700}
-          sx={{
-            fontSize: { xs: "1.05rem", sm: "1.5rem" },
-            wordBreak: "break-word",
-          }}
-        >
-          {formatMoney(periodIncome, displayCurrency)}
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          Priliv u periodu
-        </Typography>
-      </CardContent>
-    </Card>
-  );
-
-  const expenseCard = (
-    <Card
-      onClick={() =>
-        navigate(`/transactions/period?type=expense&period=${period}`)
-      }
-      sx={{
-        height: "100%",
-        minWidth: 0,
-        cursor: "pointer",
-        transition: "transform 0.15s ease, border-color 0.15s ease",
-        "&:hover": { transform: "translateY(-2px)", borderColor: "#dc2626" },
-      }}
-    >
-      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
-        <Box sx={statHeaderSx}>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            fontWeight={600}
-            sx={{ flex: 1, minWidth: 0 }}
-          >
-            Potrošnja ({periodLabel})
-          </Typography>
-          <Box sx={statIconBoxSx("#dc2626")}>
-            <TrendingDownIcon fontSize="small" />
-          </Box>
-        </Box>
-        <Typography
-          variant="h5"
-          fontWeight={700}
-          sx={{
-            fontSize: { xs: "1.05rem", sm: "1.5rem" },
-            wordBreak: "break-word",
-          }}
-        >
-          {formatMoney(periodExpense, displayCurrency)}
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          Odliv u periodu
-        </Typography>
-      </CardContent>
-    </Card>
-  );
-
-  const topCategoryCard = (
-    <Card sx={{ height: "100%", minWidth: 0 }}>
-      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
-        <Box sx={statHeaderSx}>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            fontWeight={600}
-            sx={{ flex: 1, minWidth: 0 }}
-          >
-            Top kategorija potrošnje
-          </Typography>
-          <Box sx={statIconBoxSx("#d97706")}>
-            <EmojiEventsIcon fontSize="small" />
-          </Box>
-        </Box>
-        <Typography
-          variant="h6"
-          fontWeight={700}
-          noWrap
-          sx={{ fontSize: { xs: "0.95rem", sm: "1.25rem" } }}
-        >
-          {activeTopExpenseCategory
-            ? activeTopExpenseCategory.name
-            : "Nema rashoda"}
-        </Typography>
-        {activeTopExpenseCategory && (
-          <Chip
-            size="small"
-            color="error"
-            sx={{ mt: 0.75, fontWeight: 700 }}
-            label={formatMoney(activeTopExpenseCategory.value, displayCurrency)}
-          />
-        )}
-      </CardContent>
-    </Card>
-  );
-
-  const avgSpentCard = (
-    <Card sx={{ height: "100%", minWidth: 0 }}>
-      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
-        <Box sx={statHeaderSx}>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            fontWeight={600}
-            sx={{ flex: 1, minWidth: 0 }}
-          >
-            Prosečno potrošeno ({periodLabel})
-          </Typography>
-          <Box sx={statIconBoxSx("#7c3aed")}>
-            <ShowChartIcon fontSize="small" />
-          </Box>
-        </Box>
-        <Typography
-          variant="h5"
-          fontWeight={700}
-          sx={{
-            fontSize: { xs: "1.05rem", sm: "1.5rem" },
-            wordBreak: "break-word",
-          }}
-        >
-          {formatMoney(averageSpent, displayCurrency)}
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          {averageSubtitle}
-        </Typography>
-      </CardContent>
-    </Card>
-  );
-
-  const chartCard = (
-    <Card sx={{ width: "100%", minWidth: 0 }}>
-      <CardContent sx={{ p: { xs: 1.5, sm: 2.5 } }}>
-        <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 2 }}>
-          Potrošnja po kategorijama ({periodLabel})
-        </Typography>
-
-        <Box
-          sx={{
-            display: "flex",
-            flexDirection: { xs: "column", sm: "row" },
-            alignItems: "center",
-            gap: { xs: 2.5, sm: 4 },
-          }}
-        >
-          <Box
-            sx={{
-              width: { xs: 170, sm: 200 },
-              height: { xs: 170, sm: 200 },
-              borderRadius: "50%",
-              background: donutBackground,
-              flexShrink: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Box
-              sx={{
-                width: "62%",
-                height: "62%",
-                borderRadius: "50%",
-                bgcolor: "background.paper",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                textAlign: "center",
-                px: 1,
-              }}
-            >
-              <Typography variant="caption" color="text.secondary">
-                Ukupno
-              </Typography>
-              <Typography variant="body2" fontWeight={700} noWrap>
-                {formatMoney(periodExpense, displayCurrency)}
-              </Typography>
-            </Box>
-          </Box>
-
-          <Stack spacing={1.25} sx={{ flex: 1, width: "100%", minWidth: 0 }}>
-            {categoryBreakdown.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">
-                Nema rashoda u izabranom periodu.
-              </Typography>
-            ) : (
-              categoryBreakdown.map((cat) => {
-                const pct =
-                  periodExpense > 0
-                    ? Math.round((cat.value / periodExpense) * 100)
-                    : 0;
-                return (
-                  <Box
-                    key={cat.name}
-                    sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 1.5,
-                    }}
-                  >
-                    <Stack
-                      direction="row"
-                      alignItems="center"
-                      spacing={1.25}
-                      sx={{ minWidth: 0 }}
-                    >
-                      <Box
-                        sx={{
-                          width: 12,
-                          height: 12,
-                          borderRadius: "50%",
-                          bgcolor: cat.color,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <Typography variant="body2" fontWeight={600} noWrap>
-                        {cat.name}
-                      </Typography>
-                    </Stack>
-                    <Typography
-                      variant="body2"
-                      color="text.secondary"
-                      sx={{ whiteSpace: "nowrap" }}
-                    >
-                      {formatMoney(cat.value, displayCurrency)} ({pct}%)
-                    </Typography>
-                  </Box>
-                );
-              })
-            )}
-          </Stack>
-        </Box>
-      </CardContent>
-    </Card>
-  );
-
   return (
     <Stack
-      spacing={2.5}
+      spacing={2}
       sx={{
         width: "100%",
         maxWidth: "100%",
@@ -680,28 +571,33 @@ export default function DashboardPage() {
         <Box>
           <Typography variant="h5">Finansijski pregled</Typography>
           <Typography variant="body2" color="text.secondary">
-            Prikaz u {displayCurrency} • Ukupno unosa: {transactions.length}
+            {displayCurrency} • {filteredByPeriod.length} unosa
           </Typography>
         </Box>
 
-        <Stack direction="row" spacing={1.25} alignItems="center">
-          <FormControl size="small" sx={{ minWidth: 130 }}>
-            <Select value={period} onChange={(e) => setPeriod(e.target.value)}>
-              <MenuItem value="day">Dan</MenuItem>
-              <MenuItem value="week">Nedelja</MenuItem>
-              <MenuItem value="month">Mesec</MenuItem>
-            </Select>
-          </FormControl>
-
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => setModalOpen(true)}
-          >
-            Dodaj transakciju
-          </Button>
-        </Stack>
+        <Button
+          variant="contained"
+          startIcon={<AddIcon />}
+          onClick={() => setModalOpen(true)}
+        >
+          Dodaj transakciju
+        </Button>
       </Box>
+
+      <DashboardFilterBar
+        mode={mode}
+        onModeChange={setMode}
+        selectedMonth={selectedMonth}
+        onMonthChange={setSelectedMonth}
+        selectedWeekDate={selectedWeekDate}
+        onWeekDateChange={setSelectedWeekDate}
+        selectedDay={selectedDay}
+        onDayChange={setSelectedDay}
+        rangeFrom={rangeFrom}
+        onRangeFromChange={setRangeFrom}
+        rangeTo={rangeTo}
+        onRangeToChange={setRangeTo}
+      />
 
       {loading && transactions.length > 0 && <LinearProgress />}
       {error && <Alert severity="error">{error}</Alert>}
@@ -709,63 +605,32 @@ export default function DashboardPage() {
       {loading && transactions.length === 0 ? (
         <LoadingScreen
           fullScreen={false}
-          message="Učitavanje salda i statistike..."
+          message="Ucitavanje salda i statistike..."
         />
       ) : (
-        <>
-          <Stack
-            spacing={1.25}
-            sx={{ display: { xs: "flex", md: "none" }, width: "100%" }}
-          >
-            <Box sx={{ width: "100%" }}>{totalCard}</Box>
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-                gap: 1.25,
-                width: "100%",
-              }}
-            >
-              {incomeCard}
-              {expenseCard}
-            </Box>
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-                gap: 1.25,
-                width: "100%",
-              }}
-            >
-              {topCategoryCard}
-              {avgSpentCard}
-            </Box>
-            <Box sx={{ width: "100%" }}>{chartCard}</Box>
-          </Stack>
+        <Stack spacing={2}>
+          <DashboardStatsGrid
+            displayCurrency={displayCurrency}
+            totalBalance={
+              normalizedTransactions.length > 0
+                ? balanceConverted
+                : money.currentMoney
+            }
+            periodIncome={periodIncome}
+            periodExpense={periodExpense}
+            activeTopExpenseCategory={activeTopExpenseCategory}
+            averageSpent={averageSpent}
+            averageSubtitle={averageSubtitle}
+            onSelectType={handleSelectType}
+          />
 
-          <Box sx={{ display: { xs: "none", md: "block" }, width: "100%" }}>
-            <Grid container spacing={2.25}>
-              <Grid item md={4}>
-                {totalCard}
-              </Grid>
-              <Grid item md={4}>
-                {incomeCard}
-              </Grid>
-              <Grid item md={4}>
-                {expenseCard}
-              </Grid>
-              <Grid item md={6}>
-                {topCategoryCard}
-              </Grid>
-              <Grid item md={6}>
-                {avgSpentCard}
-              </Grid>
-              <Grid item md={12}>
-                {chartCard}
-              </Grid>
-            </Grid>
-          </Box>
-        </>
+          <CategoryDonutCard
+            categoryBreakdown={categoryBreakdown}
+            periodExpense={periodExpense}
+            periodLabel={periodLabel}
+            displayCurrency={displayCurrency}
+          />
+        </Stack>
       )}
 
       <TransactionModal

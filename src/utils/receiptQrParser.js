@@ -1,32 +1,169 @@
 import jsQR from "jsqr";
 
+function createCanvas(width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, width);
+  canvas.height = Math.max(1, height);
+  return canvas;
+}
+
+function tryJsQrOnImageData(imageData) {
+  const attempts = ["dontInvert", "attemptBoth"];
+  for (const inversionAttempts of attempts) {
+    const code = jsQR(imageData.data, imageData.width, imageData.height, {
+      inversionAttempts,
+    });
+    if (code?.data) return code.data;
+  }
+  return null;
+}
+
+function buildContrastImageData(ctx, width, height, threshold = null) {
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const data = imgData.data;
+
+  if (threshold === null) {
+    let min = 255;
+    let max = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      if (lum < min) min = lum;
+      if (lum > max) max = lum;
+    }
+    const span = Math.max(1, max - min);
+    for (let i = 0; i < data.length; i += 4) {
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      const norm = Math.min(255, Math.max(0, ((lum - min) / span) * 255));
+      data[i] = norm;
+      data[i + 1] = norm;
+      data[i + 2] = norm;
+    }
+    return imgData;
+  }
+
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    const val = lum >= threshold ? 255 : 0;
+    data[i] = val;
+    data[i + 1] = val;
+    data[i + 2] = val;
+  }
+  return imgData;
+}
+
+async function tryNativeBarcodeDetector(source) {
+  if (typeof window === "undefined" || !("BarcodeDetector" in window)) {
+    return null;
+  }
+  try {
+    const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+    const barcodes = await detector.detect(source);
+    const match = barcodes?.find((b) => b?.rawValue);
+    return match ? match.rawValue : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function decodeQrFromCanvas(canvas) {
+  const nativeResult = await tryNativeBarcodeDetector(canvas);
+  if (nativeResult) return nativeResult;
+
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+
+  const w = canvas.width;
+  const h = canvas.height;
+
+  const fullData = ctx.getImageData(0, 0, w, h);
+  const direct = tryJsQrOnImageData(fullData);
+  if (direct) return direct;
+
+  const stretched = buildContrastImageData(ctx, w, h, null);
+  const stretchedCode = tryJsQrOnImageData(stretched);
+  if (stretchedCode) return stretchedCode;
+
+  for (const threshold of [115, 145, 175]) {
+    const bin = buildContrastImageData(ctx, w, h, threshold);
+    const binCode = tryJsQrOnImageData(bin);
+    if (binCode) return binCode;
+  }
+
+  const cropSize = Math.round(Math.min(w, h) * 0.72);
+  const sx = Math.max(0, Math.round((w - cropSize) / 2));
+  const sy = Math.max(0, Math.round((h - cropSize) / 2));
+  const cropCanvas = createCanvas(cropSize, cropSize);
+  const cropCtx = cropCanvas.getContext("2d", { willReadFrequently: true });
+  if (!cropCtx) return null;
+  cropCtx.drawImage(
+    canvas,
+    sx,
+    sy,
+    cropSize,
+    cropSize,
+    0,
+    0,
+    cropSize,
+    cropSize,
+  );
+
+  const nativeCrop = await tryNativeBarcodeDetector(cropCanvas);
+  if (nativeCrop) return nativeCrop;
+
+  return tryJsQrOnImageData(cropCtx.getImageData(0, 0, cropSize, cropSize));
+}
+
 const decodeImageFileToQr = (file) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
-      img.onload = () => {
-        const maxSide = 1400;
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const code = jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: "attemptBoth",
-        });
-        if (code && code.data) {
-          resolve(code.data);
-        } else {
-          reject(new Error("QR kod nije prepoznat na slici."));
+      img.onload = async () => {
+        const scales = [1, 0.75, 0.5];
+        for (const scaleFactor of scales) {
+          const maxSide = 1800;
+          const baseScale = Math.min(
+            1,
+            maxSide / Math.max(img.width, img.height),
+          );
+          const w = Math.max(
+            1,
+            Math.round(img.width * baseScale * scaleFactor),
+          );
+          const h = Math.max(
+            1,
+            Math.round(img.height * baseScale * scaleFactor),
+          );
+          const canvas = createCanvas(w, h);
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, w, h);
+
+          const decoded = await decodeQrFromCanvas(canvas);
+          if (decoded) {
+            resolve(decoded);
+            return;
+          }
         }
+
+        const rotatedCanvas = createCanvas(img.height, img.width);
+        const rCtx = rotatedCanvas.getContext("2d", {
+          willReadFrequently: true,
+        });
+        rCtx.translate(rotatedCanvas.width / 2, rotatedCanvas.height / 2);
+        rCtx.rotate(Math.PI / 2);
+        rCtx.drawImage(img, -img.width / 2, -img.height / 2);
+        const rotatedDecoded = await decodeQrFromCanvas(rotatedCanvas);
+        if (rotatedDecoded) {
+          resolve(rotatedDecoded);
+          return;
+        }
+
+        reject(new Error("QR kod nije prepoznat na slici."));
       };
-      img.onerror = () => reject(new Error("Neispravna slika računa."));
+      img.onerror = () => reject(new Error("Neispravna slika racuna."));
       img.src = reader.result;
     };
-    reader.onerror = () => reject(new Error("Greška pri čitanju fajla."));
+    reader.onerror = () => reject(new Error("Greska pri citanju fajla."));
     reader.readAsDataURL(file);
   });
 
@@ -106,7 +243,7 @@ export const parseReceiptQrText = (rawText, currencies = []) => {
       (url.hostname.includes("purs.gov.rs") || url.hostname.includes("suf"))
     ) {
       result.currencyCode = "RSD";
-      result.description = `Fiskalni račun (${url.hostname})`;
+      result.description = `Fiskalni racun (${url.hostname})`;
     }
   } catch {
     const parts = text.split("|");
@@ -162,9 +299,7 @@ export const scanReceiptQrFromFile = async (file, currencies = []) => {
 };
 
 export const scanReceiptQrFromImageData = (imageData, currencies = []) => {
-  const code = jsQR(imageData.data, imageData.width, imageData.height, {
-    inversionAttempts: "attemptBoth",
-  });
-  if (!code || !code.data) return null;
-  return parseReceiptQrText(code.data, currencies);
+  const code = tryJsQrOnImageData(imageData);
+  if (!code) return null;
+  return parseReceiptQrText(code, currencies);
 };
