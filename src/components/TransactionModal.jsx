@@ -238,7 +238,7 @@ export default function TransactionModal({
           <Stack spacing={2} sx={{ pt: 1 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
 
-            <Box
+            {/* <Box
               sx={{
                 display: "flex",
                 justifyContent: "center",
@@ -271,7 +271,7 @@ export default function TransactionModal({
                 hidden
                 onChange={handleFileChange}
               />
-            </Box>
+            </Box> */}
 
             <TextField
               select
