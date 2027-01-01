@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Dialog,
   DialogTitle,
@@ -9,17 +9,11 @@ import {
   MenuItem,
   Stack,
   Alert,
-  Box,
 } from "@mui/material";
-import QrCodeScannerIcon from "@mui/icons-material/QrCodeScanner";
-import UploadFileIcon from "@mui/icons-material/UploadFile";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
 import LiveQrScannerDialog from "./LiveQrScannerDialog";
-import {
-  parseReceiptQrText,
-  scanReceiptQrFromFile,
-} from "../utils/receiptQrParser";
+import { parseReceiptQrText } from "../utils/receiptQrParser";
 
 function toInputDate(value) {
   if (!value) {
@@ -53,7 +47,6 @@ export default function TransactionModal({
 }) {
   const { user } = useAuth();
   const { displayCurrency } = usePreferences();
-  const fileInputRef = useRef(null);
 
   const [transactionType, setTransactionType] = useState("expense");
   const [amount, setAmount] = useState("");
@@ -62,7 +55,6 @@ export default function TransactionModal({
   const [description, setDescription] = useState("");
   const [date, setDate] = useState(() => toInputDate(null));
   const [submitting, setSubmitting] = useState(false);
-  const [scanningFile, setScanningFile] = useState(false);
   const [formError, setFormError] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
 
@@ -172,23 +164,6 @@ export default function TransactionModal({
     [currencies, applyParsedQr],
   );
 
-  const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
-    setFormError("");
-    setScanningFile(true);
-    try {
-      const parsed = await scanReceiptQrFromFile(file, currencies);
-      applyParsedQr(parsed);
-    } catch (err) {
-      setFormError(err?.message || "QR kod nije prepoznat na slici.");
-    } finally {
-      setScanningFile(false);
-    }
-  };
-
   const handleSave = async () => {
     setFormError("");
     if (!user?.id) {
@@ -237,41 +212,6 @@ export default function TransactionModal({
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
-
-            {/* <Box
-              sx={{
-                display: "flex",
-                justifyContent: "center",
-                gap: 1,
-                flexWrap: "wrap",
-              }}
-            >
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<QrCodeScannerIcon />}
-                onClick={() => setScannerOpen(true)}
-                disabled={scanningFile}
-              >
-                Skeniraj QR kamerom
-              </Button>
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<UploadFileIcon />}
-                onClick={() => fileInputRef.current?.click()}
-                disabled={scanningFile}
-              >
-                {scanningFile ? "Čitanje..." : "Učitaj sliku"}
-              </Button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={handleFileChange}
-              />
-            </Box> */}
 
             <TextField
               select
